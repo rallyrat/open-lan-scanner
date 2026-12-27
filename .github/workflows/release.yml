@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   release:
-    name: Build & publish release
+    name: Build & draft release
     runs-on: macos-14
     steps:
       - name: Checkout
@@ -82,58 +82,30 @@ jobs:
           BUILD_PATH: /tmp/open-lan-scanner-build
         run: swift test --build-path "$BUILD_PATH"
 
-      - name: Build packages
+      - name: Build, sign, and notarize
         env:
           DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
           BUILD_PATH: /tmp/open-lan-scanner-build
           CREATE_DMG: "1"
           VERSION: ${{ steps.ver.outputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          chmod +x Scripts/*.sh
-          if [[ "${SIGNED:-0}" != "1" || -z "${SIGN_IDENTITY:-}" ]]; then
-            export SIGN_IDENTITY="-"
-          fi
-          ./Scripts/package-release.sh
-          test -f dist/OpenLANScanner.app/Contents/Resources/AppIcon.icns
-          test -x dist/OpenLANScanner.app/Contents/MacOS/OpenLANScanner
-          # Architecture label must match lipo output
-          BIN_ARCH="$(lipo -archs dist/OpenLANScanner.app/Contents/MacOS/OpenLANScanner)"
-          echo "Binary architectures: $BIN_ARCH"
-          ls -la dist/OpenLANScanner-*.zip dist/OpenLANScanner-*.dmg
-
-      - name: Notarize (optional)
-        if: env.SIGNED == '1'
-        env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          echo "NOTARIZED=0" >> "$GITHUB_ENV"
-          if [[ -z "${APPLE_ID:-}" || -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
-            echo "Signing present but notarization secrets missing; NOT skipping silently as success."
-            echo "Missing: APPLE_ID, APPLE_TEAM_ID, and/or APPLE_APP_SPECIFIC_PASSWORD."
-            echo "Artifacts remain Developer ID signed but NOT notarized."
-            exit 0
-          fi
-          ARTIFACT="$(ls dist/OpenLANScanner-${VERSION}-*.dmg 2>/dev/null | head -1 || true)"
-          if [[ -z "$ARTIFACT" ]]; then
-            ARTIFACT="$(ls dist/OpenLANScanner-${VERSION}-*.zip | head -1)"
-          fi
-          xcrun notarytool submit "$ARTIFACT" \
-            --apple-id "$APPLE_ID" \
-            --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-            --wait
-          if [[ "$ARTIFACT" == *.dmg ]]; then
-            xcrun stapler staple "$ARTIFACT"
+          if [[ "${SIGNED:-0}" != "1" || -z "${SIGN_IDENTITY:-}" ]]; then
+            echo "No signing identity: building ad-hoc artifacts."
+            SIGN_IDENTITY="-" ./Scripts/package-release.sh
+          elif [[ -z "${APPLE_ID:-}" || -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
+            echo "Notarization secrets missing: artifacts will be Developer ID signed but NOT notarized."
+            ./Scripts/package-release.sh
           else
-            echo "ZIP notarized; staple the .app before redistributing if required."
+            xcrun notarytool store-credentials ols-ci --keychain "$KEYCHAIN_PATH" \
+              --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD"
+            NOTARY_PROFILE=ols-ci CONFIRM_APPLE_UPLOAD=yes ./Scripts/notarize-release.sh
+            echo "NOTARIZED=1" >> "$GITHUB_ENV"
           fi
-          # Re-sign/staple may change bytes — regenerate checksums AFTER notarization settles.
-          ./Scripts/regenerate-checksums.sh
-          echo "NOTARIZED=1" >> "$GITHUB_ENV"
+          ls -la dist/OpenLANScanner-*.zip dist/OpenLANScanner-*.dmg
 
       - name: Verify artifacts
         env:
@@ -174,7 +146,7 @@ jobs:
             echo
             if [[ "${SIGNED}" != "1" ]]; then
               echo "> **Ad-hoc / unsigned build.** Not notarized. Gatekeeper will warn on first launch."
-              echo "> Install by opening the DMG, dragging to Applications, then right-click → **Open**."
+              echo "> Install by opening the DMG, dragging to Applications, and opening it once. Then use **System Settings → Privacy & Security → Open Anyway**."
               echo "> Do **not** disable Gatekeeper globally."
               echo
             elif [[ "${NOTARIZED}" != "1" ]]; then
@@ -210,7 +182,8 @@ jobs:
         with:
           name: Open LAN Scanner ${{ steps.ver.outputs.version }}
           body_path: ${{ steps.notes.outputs.path }}
-          draft: false
+          # Maintainers review and publish the draft by hand.
+          draft: true
           prerelease: true
           fail_on_unmatched_files: true
           files: |

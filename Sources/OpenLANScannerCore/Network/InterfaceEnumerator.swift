@@ -3,6 +3,12 @@ import SystemConfiguration
 
 public protocol InterfaceEnumerating: Sendable {
     func usableIPv4Interfaces() -> [NetworkInterfaceInfo]
+    /// True when this Mac is on a network by IPv6 but has no usable IPv4 address.
+    func isIPv6Only() -> Bool
+}
+
+public extension InterfaceEnumerating {
+    func isIPv6Only() -> Bool { false }
 }
 
 public struct SystemInterfaceEnumerator: InterfaceEnumerating {
@@ -61,6 +67,26 @@ public struct SystemInterfaceEnumerator: InterfaceEnumerating {
                 if lhs.isLikelyVPN != rhs.isLikelyVPN { return !lhs.isLikelyVPN && rhs.isLikelyVPN }
                 return lhs.name < rhs.name
             }
+    }
+
+    public func isIPv6Only() -> Bool {
+        guard !usableIPv4Interfaces().contains(where: \.isUp) else { return false }
+        var pointer: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&pointer) == 0, let first = pointer else { return false }
+        defer { freeifaddrs(first) }
+        return sequence(first: first, next: { $0.pointee.ifa_next }).contains { entry in
+            let flags = Int32(entry.pointee.ifa_flags)
+            guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0,
+                  let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET6)
+            else { return false }
+            let bytes = UnsafeRawPointer(address).loadUnaligned(as: sockaddr_in6.self).sin6_addr.__u6_addr.__u6_addr8
+            return Self.isRoutableIPv6(firstByte: bytes.0)
+        }
+    }
+
+    /// Global (2000::/3) and unique local (fc00::/7) addresses. Link-local ones exist on idle adapters too.
+    static func isRoutableIPv6(firstByte: UInt8) -> Bool {
+        firstByte & 0xE0 == 0x20 || firstByte & 0xFE == 0xFC
     }
 
     public func preferredInterface() -> NetworkInterfaceInfo? {

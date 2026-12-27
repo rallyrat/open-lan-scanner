@@ -144,8 +144,11 @@ final class PersistenceAndVendorTests: XCTestCase {
         )
         let cmp = ScanHistory.compare(older: older, newer: newer)
         XCTAssertFalse(cmp.uncertainMatches.isEmpty)
-        XCTAssertEqual(cmp.newlyObserved.map(\.ip.dotted), ["10.0.0.9"])
-        XCTAssertEqual(cmp.previouslyObservedNoResponse.map(\.ip.dotted), ["192.168.1.20"])
+        // Neither scan checked the other's range, so nothing may be called new or silent.
+        XCTAssertEqual(cmp.scope, .disjoint)
+        XCTAssertTrue(cmp.newlyObserved.isEmpty)
+        XCTAssertTrue(cmp.previouslyObservedNoResponse.isEmpty)
+        XCTAssertEqual(cmp.outsideSharedRange.map(\.ip.dotted), ["10.0.0.9", "192.168.1.20"])
         XCTAssertEqual(cmp.changedServices.count, 1)
     }
 

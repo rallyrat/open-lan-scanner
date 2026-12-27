@@ -21,6 +21,7 @@ Native macOS materials and controls; SF Symbols only. System typography (SF Pro)
 | border | `#D5D8DE` | `#3E4248` |
 | accent | `#0F6B63` | `#3DBEAF` |
 | onAccent | `#FFFFFF` | `#062E2A` |
+| accentFill | `#0F6B63` | `#147A71` |
 | focus | `#0F6B63` | `#3DBEAF` |
 | success | `#1B7F4A` | `#3DDC97` |
 | warning | `#A15C00` | `#F0B429` |
@@ -50,20 +51,21 @@ Implemented in `Theme.swift` and reused by toolbar, inspector, footer, and sheet
 | `contentInset` | 16 pt | Outer pane / sheet padding |
 | `controlGap` | 8 pt | Tight control spacing |
 | `relatedGap` | 12 pt | Related content blocks |
-| `toolbarGroupGap` | 16 pt | Distinct toolbar groups |
 | `inspectorSectionGap` | 20 pt | Inspector sections |
 | `tableRowHeight` | 28 pt | Default density |
 | `tableRowHeightCompact` | 22 pt | Compact preference |
 | `tableFontSize` | 13 / 12 | Default / compact |
-| Inspector width | 300–360 pt (ideal 320) | Trailing split |
-| Window min | 920×560 | After adaptable toolbar |
+| Inspector width | 270–360 pt (ideal 300) | Trailing split |
+| Window min | 800×480 | Labels collapse before controls disappear |
 | Window default | 1120×700 | First launch |
 
-Primary column defaults (Name/IP/Status/Services/Response) sum to roughly 626 pt so they remain practical beside the inspector at the default window width. Persisted column widths are clamped (≤260 pt) so `lastColumnOnly` fill widths are not written back into preferences. The Response column shows compact “N ms” text; method detail remains in the tooltip and inspector.
+Spare table width goes to Name and Services. Only widths the user drags are saved. Response values and their header are right-aligned; the method is in the tooltip and inspector.
 
 Do not sprinkle padding indiscriminately — apply tokens at pane and group boundaries.
 
 ## Icons
+
+App icon: a mint radar scope on deep teal, sweeping toward an amber device. Keep the sweep, ring, and amber dot recognizable at 16 px; drop the inner rings below 128 px.
 
 SF Symbols: `wifi`, `play.fill`, `stop.fill`, `star`, `magnifyingglass`, `network`, `sidebar.trailing`, `line.3.horizontal.decrease.circle`, `checkmark.circle.fill`, `questionmark.circle`. One family, consistent hierarchical rendering.
 
@@ -74,18 +76,23 @@ SF Symbols: `wifi`, `play.fill`, `stop.fill`, `star`, `magnifyingglass`, `networ
 ## Layout
 
 ```
-┌─ Toolbar: [iface · range options · target · Scan/Stop] · Filters · search · inspector ─┐
-├─ Results table (flexible) ┬─ Inspector (optional, scrollable) ──────────────────────────┤
-├─ Status (left) · progress · counts · elapsed · History (right) ─────────────────────────┤
+┌─ Window toolbar ───────────────────────────────────────── History · Inspector ─┐
+├─ Scan bar:    interface · range · range options · Scan/Stop                    │
+├─ Results bar: count · active filters · Clear ············ Filters · search     │
+├─ Results table (flexible) ──────────────┬─ Inspector (optional, scrollable) ───┤
+├─────────────────────────────────────────┴──────────────────────────────────────┤
+└─ Status bar:  message · progress ····································· elapsed ─┘
 ```
 
-- **Toolbar:** Interface → target → Scan is the primary group. Range helpers live in a labeled menu. Filters are a menu with an active indicator. Narrow windows collapse secondary actions into an overflow menu (`ViewThatFits`).
-- **Inspector:** Display name + IP header; Details / Favorite / Actions; primary actions suggested from observed services; More Actions for the rest; evidence in a disclosure.
-- **Table:** Default columns Name, IP, Status, Services, Response. MAC/Vendor optional via Preferences. Compact density optional.
-- **Preferences:** Tabs — General, Discovery, Services, Data, Advanced (⌘,).
-- **History:** Earlier/Later pickers; Compare enabled only for two distinct scans; device rows, not comma lists.
+- **Scan bar:** what will be scanned. A range problem is explained under the field, whichever command started the scan.
+- **Results bar:** what is shown and why. Clear Filters appears only while a filter is active.
+- **Table:** Name, IP Address, MAC Address, Status, Services, Response; Vendor is optional. No stripes below the last row.
+- **Inspector:** name and status, suggested actions, More Actions, details, favorite. Favorites are edited in a sheet with Save and Cancel.
+- **Empty window:** one short explanation and one primary action.
+- **Settings:** General, Data, Advanced (⌘,). Changes apply immediately.
+- **Compare Saved Scans:** each scan shows its time and range. Uncertain matches are flagged. A partial scan is never evidence that a device was removed.
 
-Empty state: short instruction + recovery. Errors: clear cause + recovery. Timeouts never claimed as proof a host left the network.
+Errors give a cause and a recovery. A timeout is never presented as proof that a device left the network.
 
 ## Language
 

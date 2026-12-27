@@ -35,6 +35,10 @@ if ((${#dmgs[@]} > 0)); then
     hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mnt" >/dev/null
     test -d "$mnt/OpenLANScanner.app" || fail "DMG missing OpenLANScanner.app"
     test -x "$mnt/OpenLANScanner.app/Contents/MacOS/OpenLANScanner" || fail "DMG app not executable"
+    [[ "$(readlink "$mnt/Applications")" == "/Applications" ]] || fail "DMG missing Applications link"
+    for item in .DS_Store .background.tiff .VolumeIcon.icns; do
+      test -s "$mnt/$item" || fail "DMG window layout incomplete: $item"
+    done
     if find "$mnt/OpenLANScanner.app" \( -name '._*' -o -name '.DS_Store' \) | grep -q .; then
       find "$mnt/OpenLANScanner.app" \( -name '._*' -o -name '.DS_Store' \) | head -40 >&2
       fail "AppleDouble / .DS_Store found inside mounted DMG app"

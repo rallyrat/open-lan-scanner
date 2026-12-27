@@ -3,263 +3,231 @@ import SwiftUI
 
 @MainActor
 struct InspectorView: View {
-    @Bindable var model: ScanSessionViewModel
-    @State private var nameDraft = ""
-    @State private var notesDraft = ""
-    @State private var actionError: String?
-    @State private var favoriteSaved = false
+    let model: ScanSessionViewModel
     @State private var showEvidence = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
-            if let host = model.selectedHost {
+            if model.selectedHosts.count > 1 {
+                multipleSelection(model.selectedHosts)
+            } else if let host = model.selectedHost {
                 ScrollView {
                     VStack(alignment: .leading, spacing: OLSTheme.inspectorSectionGap) {
                         header(host)
-                        detailsSection(host)
-                        favoriteSection(host)
-                        actionsSection(host)
-                        if let actionError {
-                            Text(actionError)
-                                .font(.caption)
-                                .foregroundStyle(OLSTheme.error)
-                                .textSelection(.enabled)
-                        }
+                        actions(host)
+                        details(host)
+                        favorite(host)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(OLSTheme.contentInset)
                 }
+                .id(host.id)
             } else {
-                VStack(alignment: .leading, spacing: OLSTheme.relatedGap) {
-                    Text("Inspector")
-                        .font(.headline)
-                    Text("Select a device to view details")
-                        .font(.callout)
-                        .foregroundStyle(OLSTheme.mutedText)
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(OLSTheme.contentInset)
+                Text("Select a device to see its details")
+                    .foregroundStyle(OLSTheme.mutedText)
+                    .multilineTextAlignment(.center)
+                    .padding(OLSTheme.contentInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(
             minWidth: OLSTheme.inspectorMinWidth,
             idealWidth: OLSTheme.inspectorIdealWidth,
-            maxWidth: OLSTheme.inspectorMaxWidth
+            maxWidth: OLSTheme.inspectorMaxWidth,
+            maxHeight: .infinity
         )
         .background(OLSTheme.surface)
-        .onChange(of: model.selectedHostID) { _, _ in
-            syncDrafts()
-            favoriteSaved = false
-            actionError = nil
-            showEvidence = false
-        }
-        .onAppear(perform: syncDrafts)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Inspector")
     }
 
-    private func syncDrafts() {
-        nameDraft = model.selectedHost?.customName ?? ""
-        notesDraft = model.selectedHost?.notes ?? ""
+    private func multipleSelection(_ hosts: [HostRecord]) -> some View {
+        VStack(alignment: .leading, spacing: OLSTheme.relatedGap) {
+            Text("\(hosts.count) devices selected").font(.title3.weight(.semibold))
+            Text("\(hosts.filter { $0.status == .online }.count) responded").foregroundStyle(OLSTheme.mutedText)
+            Button("Copy IP Addresses") { model.copySelectedIPs() }
+            Button("Copy Rows") { model.copySelectedRows() }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(OLSTheme.contentInset)
     }
 
     private func header(_ host: HostRecord) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(host.displayName)
-                .font(.title3.weight(.semibold))
+                .font(.title2.weight(.semibold))
                 .textSelection(.enabled)
                 .lineLimit(3)
-            Text(host.ip.dotted)
-                .font(.body.monospacedDigit())
-                .foregroundStyle(OLSTheme.mutedText)
-                .textSelection(.enabled)
-            Label(host.status.displayLabel, systemImage: statusSymbol(host.status))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(statusColor(host.status))
-        }
-    }
-
-    private func detailsSection(_ host: HostRecord) -> some View {
-        VStack(alignment: .leading, spacing: OLSTheme.controlGap) {
-            sectionTitle("Details")
-            detailRow("Hostname", host.hostname ?? "Unavailable")
-            detailRow("MAC Address", host.macAddress ?? "Unavailable")
-            detailRow("Vendor", host.vendor ?? "Unavailable")
-            detailRow("Response", host.responseSummary)
-            detailRow(
-                "Services",
-                host.services.isEmpty
-                    ? "None observed"
-                    : host.services.map { "\($0.name) (\(String($0.port)))" }.joined(separator: ", ")
-            )
-            DisclosureGroup("Discovery evidence", isExpanded: $showEvidence) {
-                if host.evidence.isEmpty {
-                    Text("Not observed in this scan")
-                        .font(.caption)
-                        .foregroundStyle(OLSTheme.mutedText)
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(host.evidence.enumerated()), id: \.offset) { _, item in
-                            Text(item.displaySummary)
-                                .font(.caption)
-                                .textSelection(.enabled)
-                        }
-                    }
-                    .padding(.top, 4)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 4) {
+                Text(host.ip.dotted)
+                    .font(.title3)
+                    .monospacedDigit()
+                    .textSelection(.enabled)
+                Button { model.copyIP(of: host) } label: {
+                    Label("Copy IP address", systemImage: "doc.on.doc").labelStyle(.iconOnly)
                 }
+                .buttonStyle(.borderless)
+                .help("Copy IP address")
             }
-            .font(.caption)
+            Label(host.status.displayLabel, systemImage: OLSTheme.statusSymbol(host.status))
+                .font(.callout.weight(.medium))
+                .foregroundStyle(host.status == .online ? OLSTheme.success : OLSTheme.mutedText)
         }
     }
 
-    private func favoriteSection(_ host: HostRecord) -> some View {
+    @ViewBuilder
+    private func actions(_ host: HostRecord) -> some View {
+        let suggested = Array(DeviceCommand.suggested(for: host).prefix(2))
         VStack(alignment: .leading, spacing: OLSTheme.controlGap) {
-            sectionTitle("Favorite")
-            LabeledContent("Custom name") {
-                TextField("Optional name", text: $nameDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .labelsHidden()
-            }
-            LabeledContent("Notes") {
-                TextField("Optional notes", text: $notesDraft, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(3...5)
-                    .labelsHidden()
+            ForEach(suggested) { command in
+                Button { model.perform(command, on: host) } label: {
+                    Label(command.title, systemImage: command.symbol).frame(maxWidth: .infinity)
+                }
             }
             HStack(spacing: OLSTheme.controlGap) {
-                Button(host.isFavorite ? "Save Favorite" : "Add Favorite") {
-                    model.updateFavoriteMetadata(for: host.ip, name: nameDraft, notes: notesDraft)
-                    favoriteSaved = true
-                    model.showAction("Favorite saved")
+                Menu("More Actions") {
+                    ForEach(DeviceCommand.connections.filter { !suggested.contains($0) }) { button($0, host) }
+                    Divider()
+                    ForEach(DeviceCommand.tools) { button($0, host) }
                 }
-                .buttonStyle(.bordered)
-                if host.isFavorite {
-                    Button("Remove", role: .destructive) {
-                        model.toggleFavorite(host)
-                        favoriteSaved = false
-                    }
-                    .buttonStyle(.borderless)
-                }
-                if favoriteSaved {
-                    Text("Saved")
-                        .font(.caption)
-                        .foregroundStyle(OLSTheme.success)
-                }
+                .menuStyle(.button)
+                // Stretched pop-up buttons keep their old drawing when the appearance changes live.
+                .id(colorScheme)
+                ContextHelp(
+                    title: "Suggested actions",
+                    text: "Buttons match services that answered this scan. Everything else is in More Actions and may still work, because a service can be running without being detected."
+                )
             }
         }
+        .controlSize(.large)
     }
 
-    private func actionsSection(_ host: HostRecord) -> some View {
-        VStack(alignment: .leading, spacing: OLSTheme.controlGap) {
-            sectionTitle("Actions")
-            let primary = primaryActions(for: host)
-            ForEach(primary, id: \.title) { item in
-                Button(item.title) { item.run() }
-                    .buttonStyle(.bordered)
-            }
-            Menu("More Actions") {
-                Button("Open SMB") { DeviceActions.openSMB(ip: host.ip) }
-                Button("Open HTTP") { DeviceActions.openHTTP(ip: host.ip, secure: false) }
-                Button("Open HTTPS") { DeviceActions.openHTTP(ip: host.ip, secure: true) }
-                Button("SSH in Terminal") { DeviceActions.openSSH(ip: host.ip) }
-                Button("Screen Sharing") { DeviceActions.openVNC(ip: host.ip) }
-                Button("RDP…") {
-                    do { try DeviceActions.openRDP(ip: host.ip) }
-                    catch { actionError = error.localizedDescription }
-                }
-                Divider()
-                Button("Wake-on-LAN") {
-                    Task {
-                        do {
-                            try await DeviceActions.wakeOnLAN(mac: host.macAddress)
-                            model.showAction("Sent Wake-on-LAN")
-                        } catch {
-                            actionError = error.localizedDescription
-                        }
+    private func button(_ command: DeviceCommand, _ host: HostRecord) -> some View {
+        Button { model.perform(command, on: host) } label: { Label(command.title, systemImage: command.symbol) }
+            .disabled(!command.isAvailable(for: host))
+    }
+
+    private func details(_ host: HostRecord) -> some View {
+        VStack(alignment: .leading, spacing: OLSTheme.relatedGap) {
+            sectionTitle("Details")
+            detail("Hostname", host.hostname)
+            detail("MAC address", host.macAddress)
+            detail("Vendor", host.vendor)
+            detail(
+                "Services",
+                host.services.isEmpty ? nil
+                    : host.services.map { "\($0.name.uppercased()) (\(String($0.port)))" }.joined(separator: ", "),
+                missing: "None detected"
+            )
+            detail("Response time", host.responseTimeMs == nil ? nil : host.responseSummary, missing: "No response")
+            DisclosureGroup("How this device was found", isExpanded: $showEvidence) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if host.evidence.isEmpty {
+                        Text("Nothing answered in this scan.")
+                    }
+                    ForEach(Array(host.evidence.enumerated()), id: \.offset) { _, item in
+                        Text(item.displaySummary).textSelection(.enabled)
                     }
                 }
-                .disabled(host.macAddress == nil)
-                Button("Copy IP") {
-                    DeviceActions.copyToPasteboard([host.ip.dotted])
-                    model.showAction("Copied IP \(host.ip.dotted)")
-                }
-                Button("Ping") { DeviceActions.ping(ip: host.ip) }
-                Button("Traceroute") { DeviceActions.traceroute(ip: host.ip) }
-            }
-            Text("Suggested actions are based on observed services. Other actions may still work if a service was not detected.")
-                .font(.caption2)
+                .font(.callout)
                 .foregroundStyle(OLSTheme.mutedText)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+            }
         }
     }
 
-    private struct ActionItem {
-        let title: String
-        let run: () -> Void
-    }
-
-    private func primaryActions(for host: HostRecord) -> [ActionItem] {
-        var items: [ActionItem] = []
-        let ports = Set(host.services.map(\.port))
-        if ports.contains(445) {
-            items.append(ActionItem(title: "Open SMB") { DeviceActions.openSMB(ip: host.ip) })
+    private func favorite(_ host: HostRecord) -> some View {
+        VStack(alignment: .leading, spacing: OLSTheme.controlGap) {
+            sectionTitle("Favorite")
+            if host.isFavorite {
+                if let notes = host.notes, !notes.isEmpty {
+                    Text(notes)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("No notes").foregroundStyle(OLSTheme.mutedText)
+                }
+                Button("Edit…") { model.favoriteBeingEdited = host }
+                    .accessibilityLabel("Edit favorite name and notes")
+            } else {
+                Text("Keep this device in every scan, with a name and notes.")
+                    .foregroundStyle(OLSTheme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { model.favoriteBeingEdited = host } label: { Label("Add to Favorites…", systemImage: "star") }
+            }
         }
-        if ports.contains(443) {
-            items.append(ActionItem(title: "Open HTTPS") { DeviceActions.openHTTP(ip: host.ip, secure: true) })
-        } else if ports.contains(80) {
-            items.append(ActionItem(title: "Open HTTP") { DeviceActions.openHTTP(ip: host.ip, secure: false) })
-        }
-        if ports.contains(22) {
-            items.append(ActionItem(title: "SSH in Terminal") { DeviceActions.openSSH(ip: host.ip) })
-        }
-        if ports.contains(5900) {
-            items.append(ActionItem(title: "Screen Sharing") { DeviceActions.openVNC(ip: host.ip) })
-        }
-        if ports.contains(3389) {
-            items.append(ActionItem(title: "RDP…") {
-                do { try DeviceActions.openRDP(ip: host.ip) }
-                catch { actionError = error.localizedDescription }
-            })
-        }
-        if items.isEmpty {
-            items.append(ActionItem(title: "Copy IP") {
-                DeviceActions.copyToPasteboard([host.ip.dotted])
-                model.showAction("Copied IP \(host.ip.dotted)")
-            })
-            items.append(ActionItem(title: "Ping") { DeviceActions.ping(ip: host.ip) })
-        }
-        return Array(items.prefix(3))
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(OLSTheme.text)
+        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
     }
 
-    private func detailRow(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(OLSTheme.mutedText)
-            Text(value)
-                .font(.callout)
+    private func detail(_ title: String, _ value: String?, missing: String = "Not available") -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.callout).foregroundStyle(OLSTheme.mutedText)
+            Text(value ?? missing)
+                .monospacedDigit()
+                .foregroundStyle(value == nil ? OLSTheme.mutedText : OLSTheme.text)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Explicit Save and Cancel, tied to one device so a changing scan cannot redirect the edit.
+@MainActor
+struct FavoriteEditor: View {
+    let model: ScanSessionViewModel
+    let host: HostRecord
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var notes: String
+
+    init(model: ScanSessionViewModel, host: HostRecord) {
+        self.model = model
+        self.host = host
+        _name = State(initialValue: host.customName ?? "")
+        _notes = State(initialValue: host.notes ?? "")
     }
 
-    private func statusSymbol(_ status: HostReachability) -> String {
-        switch status {
-        case .online: return "checkmark.circle.fill"
-        case .offline: return "xmark.circle"
-        case .unknown: return "questionmark.circle"
+    var body: some View {
+        VStack(alignment: .leading, spacing: OLSTheme.contentInset) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(host.isFavorite ? "Edit Favorite" : "Add Favorite").font(.title3.weight(.semibold))
+                Text(host.ip.dotted).monospacedDigit().foregroundStyle(OLSTheme.mutedText)
+            }
+            Form {
+                TextField("Name", text: $name, prompt: Text(HostNaming.cleaned(host.hostname) ?? "Optional"))
+                TextField("Notes", text: $notes, prompt: Text("Optional"), axis: .vertical)
+                    .lineLimit(4...8)
+            }
+            HStack {
+                if host.isFavorite {
+                    Button("Remove from Favorites", role: .destructive) {
+                        model.toggleFavorite(host)
+                        dismiss()
+                    }
+                }
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    model.updateFavoriteMetadata(
+                        for: host.ip,
+                        name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                        notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
         }
-    }
-
-    private func statusColor(_ status: HostReachability) -> Color {
-        switch status {
-        case .online: return OLSTheme.success
-        case .offline, .unknown: return OLSTheme.offline
-        }
+        .padding(20)
+        .frame(width: 420)
     }
 }

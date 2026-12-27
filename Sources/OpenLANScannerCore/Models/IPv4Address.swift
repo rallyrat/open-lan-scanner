@@ -14,10 +14,28 @@ public struct IPv4Address: Hashable, Comparable, Sendable, Codable, CustomString
         guard parts.count == 4 else { return nil }
         var value: UInt32 = 0
         for part in parts {
-            guard let octet = UInt32(part), octet <= 255 else { return nil }
+            // UInt32 alone would also accept a sign, as in "+1".
+            guard (1...3).contains(part.count), part.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let octet = UInt32(part), octet <= 255
+            else { return nil }
             value = (value << 8) | octet
         }
         self.rawValue = value
+    }
+
+    private enum CodingKeys: String, CodingKey { case rawValue }
+
+    /// Reads the stored form and, for hand-written favorites, a plain "203.0.113.7".
+    public init(from decoder: Decoder) throws {
+        if let text = try? decoder.singleValueContainer().decode(String.self) {
+            guard let address = IPv4Address(string: text) else {
+                throw IPv6Literal.matches(text)
+                    ? AddressParseError.ipv6Unsupported(text) : AddressParseError.invalidAddress(text)
+            }
+            self = address
+        } else {
+            rawValue = try decoder.container(keyedBy: CodingKeys.self).decode(UInt32.self, forKey: .rawValue)
+        }
     }
 
     public var description: String {

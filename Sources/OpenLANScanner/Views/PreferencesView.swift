@@ -4,86 +4,42 @@ import SwiftUI
 @MainActor
 struct PreferencesView: View {
     @Bindable var model: ScanSessionViewModel
-    @Environment(\.dismiss) private var dismiss
     @State private var confirmClearHistory = false
 
     var body: some View {
         TabView {
             generalTab.tabItem { Label("General", systemImage: "gearshape") }
-            discoveryTab.tabItem { Label("Discovery", systemImage: "antenna.radiowaves.left.and.right") }
-            servicesTab.tabItem { Label("Services", systemImage: "switch.2") }
             dataTab.tabItem { Label("Data", systemImage: "externaldrive") }
             advancedTab.tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
         }
-        .padding(OLSTheme.contentInset)
-        .frame(width: 560, height: 480)
+        .frame(width: 520, height: 460)
+        // Settings apply as they change, so closing the window never loses an edit.
+        .onChange(of: model.preferences) { _, _ in model.savePreferences() }
         .alert("Clear scan history?", isPresented: $confirmClearHistory) {
             Button("Cancel", role: .cancel) {}
             Button("Clear History", role: .destructive) { model.clearHistory() }
         } message: {
-            Text("Removes saved scan snapshots from this Mac only. Favorites and preferences are kept.")
+            Text("This removes saved scans from this Mac. Favorites and settings are kept.")
         }
     }
 
     private var generalTab: some View {
         Form {
-            Section {
-                Toggle("Compact results table", isOn: $model.compactTableDensity)
-                Toggle("Show MAC Address column", isOn: $model.showMACColumn)
-                Toggle("Show Vendor column", isOn: $model.showVendorColumn)
-            } footer: {
-                Text("Name, IP, Status, Services, and Response stay visible. MAC and Vendor remain in the inspector.")
-            }
-            Section {
-                Toggle("Resolve hostnames", isOn: $model.preferences.resolveHostnames)
-                Toggle("Look up neighbor MAC addresses", isOn: $model.preferences.lookupNeighbors)
-                Toggle("Look up vendors (OUI)", isOn: $model.preferences.lookupVendors)
-            }
-            Section {
-                Button("Done") {
-                    model.savePreferences()
-                    dismiss()
+            Section("Results") {
+                Toggle("Start with “Responded only”", isOn: $model.startWithRespondedOnly)
+                Toggle("Compact rows", isOn: $model.compactTableDensity)
+                LabeledContent("Columns") {
+                    Text("Use View > Columns, or right-click the table header")
                 }
-                .keyboardShortcut(.defaultAction)
+            }
+            Section("Look up for each device") {
+                Toggle("Hostname", isOn: $model.preferences.resolveHostnames)
+                Toggle("MAC address", isOn: $model.preferences.lookupNeighbors)
+                Toggle("Vendor", isOn: $model.preferences.lookupVendors)
+                    .disabled(!model.preferences.lookupNeighbors)
             }
         }
         .formStyle(.grouped)
-    }
-
-    private var discoveryTab: some View {
-        Form {
-            Section {
-                Text("Discovery probes check whether a host shows live evidence (open TCP, refused TCP, ICMP, or Bonjour). They are not listed as services.")
-                    .font(.caption)
-                    .foregroundStyle(OLSTheme.mutedText)
-                Toggle("Attempt ICMP echo (best-effort)", isOn: $model.preferences.attemptICMP)
-                Toggle("Browse Bonjour services (best-effort)", isOn: $model.preferences.browseBonjour)
-            }
-            Section("Discovery ports") {
-                ForEach($model.preferences.discoveryProbes) { $probe in
-                    Toggle("TCP \(portLabel(probe.port))", isOn: $probe.enabled)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .onDisappear { model.savePreferences() }
-    }
-
-    private var servicesTab: some View {
-        Form {
-            Section {
-                Text("Service probes are listed on a host only when the TCP port is open. A closed or filtered port does not prove the service is absent.")
-                    .font(.caption)
-                    .foregroundStyle(OLSTheme.mutedText)
-            }
-            Section("Service enumeration") {
-                ForEach($model.preferences.services) { $service in
-                    Toggle("\(service.name) (\(portLabel(service.port)))", isOn: $service.enabled)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .onDisappear { model.savePreferences() }
     }
 
     private var dataTab: some View {
@@ -117,14 +73,33 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .onDisappear { model.savePreferences() }
     }
 
     private var advancedTab: some View {
         Form {
             Section {
+                Toggle("Ping (ICMP echo)", isOn: $model.preferences.attemptICMP)
+                Toggle("Bonjour", isOn: $model.preferences.browseBonjour)
+                ForEach($model.preferences.discoveryProbes) { $probe in
+                    Toggle("TCP port \(portLabel(probe.port))", isOn: $probe.enabled)
+                }
+            } header: {
+                Text("Find devices with")
+            } footer: {
+                footer("A device is found when any of these answers. A refused TCP connection counts as an answer.")
+            }
+            Section {
+                ForEach($model.preferences.services) { $service in
+                    Toggle("\(service.name) (\(portLabel(service.port)))", isOn: $service.enabled)
+                }
+            } header: {
+                Text("Services to check")
+            } footer: {
+                footer("A service is listed only when its port is open. A missing service may be filtered.")
+            }
+            Section {
                 labeledIntField(
-                    title: "Discovery concurrency",
+                    title: "Devices checked at once",
                     value: Binding(
                         get: { model.preferences.concurrency },
                         set: { model.preferences.concurrency = min(512, max(1, $0)) }
@@ -132,7 +107,7 @@ struct PreferencesView: View {
                     rangeHint: "1–512"
                 )
                 labeledIntField(
-                    title: "Enrichment concurrency",
+                    title: "Name lookups at once",
                     value: Binding(
                         get: { model.preferences.enrichmentConcurrency },
                         set: { model.preferences.enrichmentConcurrency = min(64, max(1, $0)) }
@@ -140,7 +115,7 @@ struct PreferencesView: View {
                     rangeHint: "1–64"
                 )
                 labeledIntField(
-                    title: "Connect timeout (ms)",
+                    title: "Connection timeout (ms)",
                     value: Binding(
                         get: { model.preferences.connectTimeoutMs },
                         set: { model.preferences.connectTimeoutMs = min(5000, max(50, $0)) }
@@ -148,26 +123,34 @@ struct PreferencesView: View {
                     rangeHint: "50–5000"
                 )
                 labeledIntField(
-                    title: "Probe retries",
+                    title: "Attempts per device",
                     value: Binding(
                         get: { model.preferences.probeRetries },
                         set: { model.preferences.probeRetries = min(5, max(1, $0)) }
                     ),
                     rangeHint: "1–5"
                 )
+            } header: {
+                Text("Performance")
             } footer: {
-                Text("Higher concurrency scans faster but may stress routers or trip rate limits.")
+                footer("More simultaneous checks scan faster but can strain routers.")
             }
         }
         .formStyle(.grouped)
-        .onDisappear { model.savePreferences() }
+    }
+
+    private func footer(_ text: String) -> some View {
+        Text(text)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func labeledIntField(title: String, value: Binding<Int>, rangeHint: String) -> some View {
         HStack {
             Text(title)
             Spacer()
-            TextField("", value: value, format: .number.grouping(.never))
+            TextField(title, value: value, format: .number.grouping(.never))
+                .labelsHidden()
                 .frame(width: 64)
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)

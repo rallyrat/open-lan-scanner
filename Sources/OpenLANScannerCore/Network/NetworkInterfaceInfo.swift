@@ -28,10 +28,6 @@ public struct NetworkInterfaceInfo: Identifiable, Hashable, Sendable {
         self.isLikelyVPN = isLikelyVPN
     }
 
-    public var subnetExpression: String {
-        "\(ipv4.dotted)/\(prefixLength)"
-    }
-
     public var suggestedScanExpression: String {
         guard let hosts = try? AddressRangeParser.usableHosts(address: ipv4, prefixLength: prefixLength),
               let first = hosts.first,
@@ -47,5 +43,30 @@ public struct NetworkInterfaceInfo: Identifiable, Hashable, Sendable {
         if isLikelyVPN { label += " (VPN)" }
         if !isUp { label += " (down)" }
         return label
+    }
+
+    /// Up, non-loopback adapters suitable for multi-subnet scanning.
+    public var isScannable: Bool {
+        isUp && !isLoopback
+    }
+}
+
+public extension Array where Element == NetworkInterfaceInfo {
+    /// Deduped comma-separated scan targets for every scannable interface subnet.
+    func combinedScanExpression(includeVPN: Bool = true) -> String {
+        var seen = Set<String>()
+        var parts: [String] = []
+        for iface in self where iface.isScannable {
+            if !includeVPN, iface.isLikelyVPN { continue }
+            let expression = iface.suggestedScanExpression
+            if seen.insert(expression).inserted {
+                parts.append(expression)
+            }
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    var scannableCount: Int {
+        filter(\.isScannable).count
     }
 }

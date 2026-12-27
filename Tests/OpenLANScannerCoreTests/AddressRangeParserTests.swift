@@ -140,3 +140,28 @@ final class AddressRangeParserTests: XCTestCase {
         XCTAssertEqual(AddressRangeBounds.inclusiveCount(from: 0, through: UInt32.max), 4_294_967_296)
     }
 }
+
+final class InterfaceScanExpressionTests: XCTestCase {
+    func testCombinedScanExpressionDedupesAndSkipsDownAdapters() {
+        let a = NetworkInterfaceInfo(
+            name: "en0", displayName: "Wi-Fi",
+            ipv4: IPv4Address(string: "10.0.0.2")!, prefixLength: 24,
+            isUp: true, isLoopback: false, isLikelyVPN: false
+        )
+        let b = NetworkInterfaceInfo(
+            name: "en1", displayName: "Ethernet",
+            ipv4: IPv4Address(string: "192.168.1.5")!, prefixLength: 24,
+            isUp: true, isLoopback: false, isLikelyVPN: false
+        )
+        let down = NetworkInterfaceInfo(
+            name: "en2", displayName: "Down",
+            ipv4: IPv4Address(string: "172.16.0.2")!, prefixLength: 24,
+            isUp: false, isLoopback: false, isLikelyVPN: false
+        )
+        let combined = [a, b, down].combinedScanExpression()
+        XCTAssertTrue(combined.contains("10.0.0."))
+        XCTAssertTrue(combined.contains("192.168.1."))
+        XCTAssertFalse(combined.contains("172.16.0."))
+        XCTAssertEqual([a, b, down].scannableCount, 2)
+    }
+}

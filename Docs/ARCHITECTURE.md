@@ -39,10 +39,29 @@
 
 Protocols in `OpenLANScannerCore` allow `SimulatedTransport` in tests. Production uses Network.framework `NWConnection`, `getifaddrs`, routing/ARP sysctl, and `Network` Bonjour browsers.
 
+## Shared UI state
+
+- `HostFilter` decides which rows are visible and describes the active filters.
+- `DeviceCommand` defines each device action once for the inspector, context menu, and Device menu.
+- `requestScan()` validates the range for every way of starting a scan.
+- Only visible rows count as selected, so actions never reach a device hidden by a filter.
+
+## IPv4 and IPv6
+
+Every result, favorite, and history entry is keyed by `IPv4Address`. IPv6 is recognised only to explain that it is not supported (`IPv6Literal`). Bonjour lookups are limited to IPv4, because macOS otherwise prefers IPv6 for a device that offers both and the result has no IPv4 address to match. Only the remote end of a lookup identifies a device; the local end is this Mac.
+
+Service types in `SystemBonjourBrowser` must also be listed under `NSBonjourServices` in `App/Info.plist`. A test compares the two.
+
+## Demo mode
+
+`--demo-ui` uses fictional TEST-NET-3 hosts, a simulated scan engine, and temporary settings and files. It sends no probes, opens no devices, and does not read or change real user data. `--export-screenshots <directory>` writes a PNG of each main state and quits.
+
 ## Persistence
 
 - Preferences: `UserDefaults` via `ScanPreferences`
 - Favorites: Application Support JSON (`favorites.json`)
+- An unreadable favorites or history file is copied to `<name>.unreadable` before anything is written
+- Table layout: `ols.table.layout` in `UserDefaults`; only widths the user dragged are stored
 - No telemetry; no automatic OUI upload/download
 
 ## Subprocess policy

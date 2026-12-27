@@ -41,10 +41,6 @@ public enum DeviceActions {
         openURL(URL(string: "\(scheme)://\(ip.dotted)")!)
     }
 
-    public static func openFTP(ip: IPv4Address) {
-        openURL(URL(string: "ftp://\(ip.dotted)")!)
-    }
-
     public static func openVNC(ip: IPv4Address) {
         openURL(URL(string: "vnc://\(ip.dotted)")!)
     }
@@ -83,10 +79,6 @@ public enum DeviceActions {
         }
         // argv-style tokens only; IPv4Address.dotted is numeric dotted-quad.
         runInTerminal(argv: ["ssh", "\(user)@\(ip.dotted)"])
-    }
-
-    public static func openTelnet(ip: IPv4Address) {
-        runInTerminal(argv: ["telnet", ip.dotted])
     }
 
     public static func ping(ip: IPv4Address) {

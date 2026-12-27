@@ -412,18 +412,19 @@ public actor ScanEngine {
         metrics.enrichmentStarted += 1
         let task = Task {
             let acquired = await self.acquireEnrichmentSlot(limit: limit)
-            defer { Task { await self.markEnrichmentFinished() } }
+            defer { Task { self.markEnrichmentFinished() } }
             guard acquired else { return }
-            defer { Task { await self.releaseEnrichmentSlot() } }
+            defer { Task { self.releaseEnrichmentSlot() } }
             if Task.isCancelled || self.currentGeneration != generation { return }
 
             var record = base
+            record.hostname = HostNaming.cleaned(record.hostname)
             if preferences.resolveHostnames, record.hostname == nil {
                 // Bound stalled reverse-DNS so enrichment cannot hang a generation forever.
                 if let resolved = await withTimeout(milliseconds: dnsTimeout, operation: {
                     await deps.hostnames.reverseDNS(for: ip)
                 }) {
-                    record.hostname = resolved
+                    record.hostname = HostNaming.cleaned(resolved)
                 }
             }
             if Task.isCancelled || self.currentGeneration != generation { return }

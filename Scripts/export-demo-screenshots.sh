@@ -7,15 +7,18 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 BUILD_PATH="${BUILD_PATH:-/tmp/open-lan-scanner-build}"
 OUT="${1:-$ROOT/Docs/assets}"
-STAGING="${TMPDIR:-/tmp}/ols-demo-screenshots-$$"
+STAGING="$(mktemp -d "${TMPDIR:-/tmp}/ols-demo-screenshots.XXXXXX")"
+trap 'rm -rf -- "$STAGING"' EXIT
+# A separate app and bundle ID keep dist/ and the installed app's settings untouched.
+export DIST_DIR="$STAGING/app" BUNDLE_ID="org.openlanscanner.screenshots"
 
 cd "$ROOT"
-mkdir -p "$STAGING" "$OUT"
+mkdir -p "$OUT"
 
 echo "==> Building app"
 ./Scripts/build-app.sh
 
-APP="$ROOT/dist/OpenLANScanner.app"
+APP="$DIST_DIR/OpenLANScanner.app"
 test -x "$APP/Contents/MacOS/OpenLANScanner"
 
 echo "==> Launching demo UI export → $STAGING"

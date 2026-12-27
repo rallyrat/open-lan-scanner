@@ -9,7 +9,7 @@
 #   ./Scripts/clean-local.sh --deep       # dry-run including default build caches
 #   ./Scripts/clean-local.sh --deep --apply
 #
-# Never deletes: source, tests, Docs/assets screenshots, BMAD config, Application Support
+# Never deletes: source, tests, Docs/assets screenshots, Application Support
 # user data, credentials, keychains, or remote release assets.
 set -euo pipefail
 
@@ -50,7 +50,6 @@ is_forbidden() {
     "$ROOT/Resources"|"$ROOT/Resources"/*) return 0 ;;
     "$ROOT/App"|"$ROOT/App"/*) return 0 ;;
     "$ROOT/Tools"|"$ROOT/Tools"/*) return 0 ;;
-    "$ROOT/_bmad"|"$ROOT/_bmad"/*) return 0 ;;
     "$ROOT/.git"|"$ROOT/.git"/*) return 0 ;;
     "$ROOT/.github"|"$ROOT/.github"/*) return 0 ;;
     "$HOME/Library/Application Support"/*) return 0 ;;
@@ -77,8 +76,6 @@ is_allowed_target() {
   fi
   case "$p" in
     "$ROOT/dist/stage"|"$ROOT/dist/stage"/*) return 0 ;;
-    "$ROOT/dist/dmg-root"|"$ROOT/dist/dmg-root"/*) return 0 ;;
-    "$ROOT/dist/tmp-ols.dmg") return 0 ;;
     "$ROOT/dist/.DS_Store"|"$ROOT/.DS_Store") return 0 ;;
     "$ROOT"/.build|"$ROOT"/.build/*) return 0 ;;
     "$ROOT"/.swiftpm|"$ROOT"/.swiftpm/*) return 0 ;;
@@ -129,8 +126,6 @@ add_if_exists() {
 
 # --- Ordinary cleanup candidates ---
 add_if_exists "$ROOT/dist/stage"
-add_if_exists "$ROOT/dist/dmg-root"
-add_if_exists "$ROOT/dist/tmp-ols.dmg"
 add_if_exists "$ROOT/dist/.DS_Store"
 add_if_exists "$ROOT/.DS_Store"
 add_if_exists "$ROOT/.build"
@@ -159,7 +154,7 @@ echo "==> Open LAN Scanner local cleanup"
 echo "    root=$ROOT"
 echo "    mode=$([ "$APPLY" -eq 1 ] && echo APPLY || echo DRY-RUN)$([ "$DEEP" -eq 1 ] && echo '+DEEP' || true)"
 echo "    preserved by policy: dist/*.zip dist/*.dmg SHA256SUMS.txt build-metadata.txt"
-echo "                         OpenLANScanner.app Docs/assets _bmad Application Support"
+echo "                         OpenLANScanner.app Docs/assets Application Support"
 echo
 
 # Deduplicate while preserving order (globs can overlap, e.g. ols-*.zip vs ols-check.zip).

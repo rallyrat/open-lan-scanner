@@ -7,6 +7,7 @@ public enum AddressParseError: Error, Equatable, LocalizedError, Sendable {
     case invalidRange(String)
     case invertedRange(start: String, end: String)
     case tooManyAddresses(count: Int, limit: Int)
+    case ipv6Unsupported(String)
 
     public var errorDescription: String? {
         switch self {
@@ -23,6 +24,8 @@ public enum AddressParseError: Error, Equatable, LocalizedError, Sendable {
         case .tooManyAddresses(let count, let limit):
             let display = count == Int.max ? "more than \(limit)" : "\(count)"
             return "Range expands to \(display) addresses (limit \(limit)). Narrow the range."
+        case .ipv6Unsupported(let value):
+            return "\(value) is an IPv6 address. Open LAN Scanner scans IPv4 only."
         }
     }
 }
@@ -78,6 +81,7 @@ public enum AddressRangeParser {
             .split(whereSeparator: { $0 == "," || $0 == ";" || $0 == "\n" })
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+        guard !parts.isEmpty else { throw AddressParseError.empty }
 
         // Preflight: reject any single token whose bounds exceed the limit before allocating.
         var preflightTotal: UInt64 = 0
@@ -133,6 +137,9 @@ public enum AddressRangeParser {
 
     /// Inclusive bounds for a token without materializing addresses.
     public static func boundsForToken(_ token: String) throws -> AddressRangeBounds {
+        if IPv6Literal.matchesScanTarget(token) {
+            throw AddressParseError.ipv6Unsupported(token)
+        }
         if token.contains("/") {
             return try cidrBounds(token)
         }

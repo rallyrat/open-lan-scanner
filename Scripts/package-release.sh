@@ -10,12 +10,17 @@ else
   VERSION="${VERSION:-0.1.0}"
 fi
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
-DIST="$ROOT/dist"
+DIST="${DIST_DIR:-$ROOT/dist}"
+export DIST_DIR="$DIST"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 APP="$DIST/OpenLANScanner.app"
 CREATE_DMG="${CREATE_DMG:-1}"
 ARCH_LABEL="${ARCH_LABEL:-}"
 
-"$ROOT/Scripts/build-app.sh"
+# SKIP_BUILD=1 packages the existing app, such as one that has just been stapled.
+if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
+  "$ROOT/Scripts/build-app.sh"
+fi
 
 if [[ ! -d "$APP" ]]; then
   echo "error: app bundle missing after build" >&2
@@ -27,12 +32,8 @@ echo "==> Validating app bundle"
 test -x "$APP/Contents/MacOS/OpenLANScanner"
 test -f "$APP/Contents/Info.plist"
 test -f "$APP/Contents/Resources/AppIcon.icns"
-# OUI sample must be reachable without SwiftPM Bundle.module (launch crash otherwise).
-if [[ ! -f "$APP/Contents/Resources/OUI/oui-sample.csv" \
-   && ! -d "$APP/Contents/Resources/OpenLANScanner_OpenLANScannerCore.bundle" ]]; then
-  echo "error: packaged app is missing OUI sample resources" >&2
-  exit 1
-fi
+test -f "$APP/Contents/Resources/Assets.car"
+test -f "$APP/Contents/Resources/OUI/oui-sample.csv"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 SHORT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
@@ -56,14 +57,10 @@ fi
 
 # Ephemeral staging under dist/, removed before exit (also cleaned by Scripts/clean-local.sh).
 STAGE="$DIST/stage.$$"
-DMG_ROOT=""
-TMP_DMG=""
 cleanup_packaging_temps() {
   # Use if/fi (not `[[ ]] && rm`) so an empty path cannot make the EXIT trap
   # return 1 under `set -e` and fail an otherwise successful package run.
   if [[ -n "${STAGE:-}" ]]; then rm -rf -- "$STAGE"; fi
-  if [[ -n "${DMG_ROOT:-}" ]]; then rm -rf -- "$DMG_ROOT"; fi
-  if [[ -n "${TMP_DMG:-}" ]]; then rm -f -- "$TMP_DMG"; fi
   return 0
 }
 trap cleanup_packaging_temps EXIT
@@ -84,21 +81,18 @@ DMG=""
 if [[ "$CREATE_DMG" == "1" ]]; then
   DMG="$DIST/OpenLANScanner-${VERSION}-${ARCH_LABEL}.dmg"
   rm -f "$DMG"
-  DMG_ROOT="$DIST/dmg-root.$$"
-  rm -rf "$DMG_ROOT"
-  mkdir -p "$DMG_ROOT"
-  ditto --norsrc --noextattr "$APP" "$DMG_ROOT/OpenLANScanner.app"
-  find "$DMG_ROOT" \( -name '._*' -o -name '.DS_Store' \) -delete 2>/dev/null || true
-  ln -s /Applications "$DMG_ROOT/Applications"
-  # Unique temp name avoids collisions between concurrent package runs.
-  TMP_DMG="$DIST/tmp-ols.$$.dmg"
-  rm -f "$TMP_DMG"
-  hdiutil create -volname "Open LAN Scanner" -srcfolder "$DMG_ROOT" -ov -format UDRW "$TMP_DMG" >/dev/null
-  hdiutil convert "$TMP_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG" >/dev/null
-  rm -f "$TMP_DMG"
-  TMP_DMG=""
-  rm -rf "$DMG_ROOT"
-  DMG_ROOT=""
+  # dmgbuild writes the window layout directly, without Finder scripting, so it also works in CI.
+  DMG_TOOLS="${BUILD_PATH:-/tmp/open-lan-scanner-build}/dmg-tools"
+  if ! "$DMG_TOOLS/bin/dmgbuild" --help >/dev/null 2>&1; then
+    python3 -m venv --clear "$DMG_TOOLS"
+    "$DMG_TOOLS/bin/pip" install --quiet --disable-pip-version-check --only-binary :all: --require-hashes \
+      -r "$ROOT/Scripts/dmg-requirements.txt"
+  fi
+  "$DMG_TOOLS/bin/dmgbuild" -s "$ROOT/Scripts/dmg-settings.py" -D app="$STAGE/OpenLANScanner.app" -D root="$ROOT" \
+    "Open LAN Scanner" "$DMG" >/dev/null
+  if [[ "$SIGN_IDENTITY" != "-" ]]; then
+    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+  fi
   echo "==> Created $DMG"
 fi
 rm -rf "$STAGE"
@@ -137,13 +131,8 @@ cat <<EOF
 
 Packaging complete for Open LAN Scanner $VERSION (build $BUILD_NUMBER).
 
-Signing / notarization (optional, paid Apple Developer account + GitHub secrets):
-  export SIGN_IDENTITY="Developer ID Application: YOUR NAME (TEAMID)"
-  ./Scripts/build-app.sh
-  # Notarize the zip or dmg with notarytool, then staple the app/dmg.
-  See Docs/MAINTAINERS.md
-
-Ad-hoc or unsigned builds are NOT notarized. First launch may require
-right-click → Open under Gatekeeper. Do not disable Gatekeeper globally.
+Signing state: $SIGN_STATE
+Ad-hoc builds are not notarized, so Gatekeeper warns on first launch.
+For a Developer ID release, see Docs/DISTRIBUTION.md and Scripts/notarize-release.sh.
 
 EOF

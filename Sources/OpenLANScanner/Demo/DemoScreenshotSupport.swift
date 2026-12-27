@@ -5,8 +5,108 @@ import OpenLANScannerCore
 /// Deterministic fictional LAN used only when screenshot/demo mode is explicitly activated.
 /// Never used by normal launches. Addresses and MACs are documentation placeholders.
 enum DemoScreenshotCatalog {
-    static let interfaceNote = "Demo Wi‑Fi (en0) — 203.0.113.10/24"
-    static let rangeText = "203.0.113.0/24"
+    static let adapter = NetworkInterfaceInfo(
+        name: "en0",
+        displayName: "Demo Wi‑Fi",
+        ipv4: IPv4Address(string: "203.0.113.10")!,
+        prefixLength: 24,
+        isUp: true,
+        isLoopback: false,
+        isLikelyVPN: false
+    )
+
+    struct Interfaces: InterfaceEnumerating {
+        func usableIPv4Interfaces() -> [NetworkInterfaceInfo] { [adapter] }
+    }
+
+    /// Edge cases for layout checks: long names, many services, and a high response time.
+    static func longNameHosts(now: Date = Date()) -> [HostRecord] {
+        var rows = hosts(now: now)
+        rows[2].hostname = "third-floor-conference-room-presentation-laptop-with-a-very-long-name.demo.example"
+        rows[2].services = ServiceProbeDefinition.defaults.map { DiscoveredService(name: $0.name, port: $0.port) }
+        rows[2].responseTimeMs = 12_345
+        rows[1].customName = "Archive storage for the design and photography teams, second rack"
+        rows[1].notes = String(repeating: "A long fictional note that should wrap instead of clipping. ", count: 4)
+        return rows
+    }
+
+    static func favorites() -> [FavoriteDevice] {
+        hosts().filter { $0.isFavorite }.map {
+            FavoriteDevice(ip: $0.ip, macAddress: $0.macAddress, customName: $0.customName ?? "", notes: $0.notes ?? "")
+        }
+    }
+
+    static func history(now: Date = Date()) -> [ScanSnapshot] {
+        func snapshot(_ hours: Double, _ target: String, _ rows: [HostRecord]) -> ScanSnapshot {
+            ScanSnapshot(
+                createdAt: now.addingTimeInterval(-hours * 3600),
+                targetExpression: target,
+                interfaceNote: adapter.menuLabel,
+                onlineCount: rows.filter { $0.status == .online }.count,
+                probedCount: (try? AddressRangeParser.parse(target).count) ?? 0,
+                preferencesSummary: "demo",
+                hosts: rows.map(ScanHostSnapshot.init(from:))
+            )
+        }
+        let current = hosts(now: now)
+        var yesterday = current
+        yesterday[1].customName = "Old NAS"
+        yesterday[1].services.removeLast()
+        yesterday[2].ip = IPv4Address(string: "203.0.113.77")!
+        yesterday[3].macAddress = "02:00:00:11:22:99"
+        yesterday.append(
+            HostRecord(ip: IPv4Address(string: "203.0.113.90")!, status: .online, hostname: "demo-tablet.example")
+        )
+        yesterday.removeFirst()
+        return [
+            snapshot(1, "203.0.113.0/24", current),
+            snapshot(25, "203.0.113.0/24", yesterday),
+            snapshot(49, "203.0.113.1-60", Array(current.prefix(3)))
+        ]
+    }
+
+    /// Simulated transports. Scanning in demo mode exercises the real engine without any network I/O.
+    static func engine() -> ScanEngine {
+        let rows = hosts().filter { $0.status == .online }
+        let tcp = SimulatedTCPProbe(
+            openPorts: Dictionary(uniqueKeysWithValues: rows.map { ($0.ip, Set($0.services.map(\.port))) }),
+            latencyMs: 8
+        )
+        tcp.stallMs = 90
+        return ScanEngine(dependencies: ScanEngineDependencies(
+            tcp: tcp,
+            neighbors: StaticNeighborTable(mapping: Dictionary(uniqueKeysWithValues: rows.compactMap { row in
+                row.macAddress.map { (row.ip, $0) }
+            })),
+            hostnames: StaticHostnameResolver(mapping: Dictionary(uniqueKeysWithValues: rows.compactMap { row in
+                row.hostname.map { (row.ip, $0) }
+            })),
+            vendors: OUIVendorLookup(prefixes: ["020000": "Locally administered (demo)"])
+        ))
+    }
+
+    /// Fully isolated model: fictional adapter, simulated probes, in-memory favorites and
+    /// history, and a throwaway preferences domain. The person's own data is never opened.
+    @MainActor
+    static func makeModel() -> ScanSessionViewModel {
+        let suite = "org.openlanscanner.demo"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defaults.removePersistentDomain(forName: suite)
+        let historyStore = InMemoryScanHistoryStore(retentionLimit: ScanSessionViewModel.maxHistoryRetention)
+        try? historyStore.save(history())
+        let model = ScanSessionViewModel(
+            engine: engine(),
+            interfaceEnumerator: Interfaces(),
+            favoritesStore: InMemoryFavoritesStore(items: favorites()),
+            historyStore: historyStore,
+            defaults: defaults,
+            isDemo: true
+        )
+        model.clearFilters()
+        model.loadDemoResults(hosts())
+        model.select(ip: "203.0.113.20")
+        return model
+    }
 
     static func hosts(now: Date = Date()) -> [HostRecord] {
         [
@@ -132,42 +232,32 @@ enum DemoScreenshotLaunchOptions {
     }
 }
 
+/// Captures the app's own window in-process, so no Screen Recording permission is needed.
 @MainActor
 enum DemoWindowCapture {
-    static func captureKeyWindowPNG(to url: URL) throws {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })
-                ?? NSApp.keyWindow
-                ?? NSApp.mainWindow else {
-            throw CaptureError.noWindow
-        }
-        window.layoutIfNeeded()
+    static func capture(_ window: NSWindow, to url: URL) throws {
+        // The frame view includes the title bar and toolbar, which people see too.
         guard let content = window.contentView else { throw CaptureError.noWindow }
-        let bounds = content.bounds
-        guard bounds.width > 1, bounds.height > 1 else { throw CaptureError.invalidBounds }
-        guard let rep = content.bitmapImageRepForCachingDisplay(in: bounds) else {
-            throw CaptureError.bitmapFailed
-        }
-        content.cacheDisplay(in: bounds, to: rep)
+        let view = content.superview ?? content
+        view.layoutSubtreeIfNeeded()
+        guard view.bounds.width > 1, view.bounds.height > 1,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { throw CaptureError.bitmapFailed }
+        view.cacheDisplay(in: view.bounds, to: rep)
         guard let data = rep.representation(using: .png, properties: [:]) else {
             throw CaptureError.encodeFailed
         }
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
         try data.write(to: url, options: .atomic)
     }
 
     enum CaptureError: Error, LocalizedError {
         case noWindow
-        case invalidBounds
         case bitmapFailed
         case encodeFailed
 
         var errorDescription: String? {
             switch self {
             case .noWindow: return "No visible app window to capture."
-            case .invalidBounds: return "Window content bounds are empty."
             case .bitmapFailed: return "Could not allocate a bitmap for the window."
             case .encodeFailed: return "PNG encoding failed."
             }

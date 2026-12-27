@@ -1,217 +1,196 @@
 import OpenLANScannerCore
 import SwiftUI
 
+/// First row: which network and range will be scanned, and the button that does it.
 @MainActor
-struct ToolbarView: View {
+struct ScanBar: View {
     @Bindable var model: ScanSessionViewModel
-
-    private var filterActive: Bool {
-        model.showOnlineOnly || model.showFavoritesOnly || !model.searchText.trimmingCharacters(in: .whitespaces).isEmpty
-    }
+    @FocusState private var rangeFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            fullToolbar
-            compactToolbar
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: OLSTheme.controlGap) {
+                interfacePicker
+                rangeField
+                rangeOptions
+                scanStopButton
+                Spacer(minLength: 0)
+            }
+            if let error = model.rangeError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(OLSTheme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Range problem: \(error)")
+            }
         }
         .padding(.horizontal, OLSTheme.contentInset)
-        .padding(.vertical, OLSTheme.controlGap)
-        .background(OLSTheme.background)
-    }
-
-    private var fullToolbar: some View {
-        HStack(alignment: .center, spacing: OLSTheme.toolbarGroupGap) {
-            scanGroup
-            filterMenu
-            Spacer(minLength: OLSTheme.controlGap)
-            searchField
-                .frame(width: 160)
-            inspectorToggle
+        .padding(.vertical, 10)
+        .onChange(of: model.rangeFocusRequests) { _, _ in
+            rangeFocused = true
+            if let error = model.rangeError { AccessibilityNotification.Announcement(error).post() }
         }
     }
 
-    private var compactToolbar: some View {
-        HStack(alignment: .center, spacing: OLSTheme.controlGap) {
-            scanGroupCompact
-            Menu {
-                rangeOptions
+    private var interfacePicker: some View {
+        Picker("Network interface", selection: $model.selectedInterfaceID) {
+            if model.interfaces.isEmpty {
+                Text("No network interface").tag(String?.none)
+            } else {
+                Text("All interfaces (\(model.interfaces.scannableCount))")
+                    .tag(Optional(ScanSessionViewModel.allInterfacesID))
                 Divider()
-                filterMenuContent
-                Divider()
-                Button {
-                    model.showInspector.toggle()
-                } label: {
-                    Label(model.showInspector ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
+                ForEach(model.interfaces) { interface in
+                    Text(interface.menuLabel).tag(Optional(interface.id))
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle")
             }
-            .menuStyle(.borderlessButton)
-            .help("More controls")
-            .accessibilityLabel("More toolbar actions")
-            Spacer(minLength: 4)
-            searchField
-                .frame(minWidth: 100, maxWidth: 140)
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        // Stretched pop-up buttons keep their old drawing when the appearance changes live.
+        .id(colorScheme)
+        .frame(minWidth: 150, idealWidth: 250, maxWidth: 270)
+        .disabled(model.interfaces.isEmpty)
+        .help("Network interface used for the scan")
+        .onChange(of: model.selectedInterfaceID) { _, _ in
+            model.suggestRangeForSelectedInterfaceIfAppropriate()
         }
     }
 
-    private var scanGroup: some View {
-        HStack(spacing: OLSTheme.controlGap) {
-            Picker("Interface", selection: $model.selectedInterfaceID) {
-                ForEach(model.interfaces) { iface in
-                    Text(iface.menuLabel).tag(Optional(iface.id))
-                }
+    private var rangeField: some View {
+        TextField(
+            "Range to scan",
+            text: Binding(
+                get: { model.rangeText },
+                set: { model.rangeText = $0; model.markRangeEdited() }
+            ),
+            prompt: Text("192.168.1.0/24")
+        )
+        .labelsHidden()
+        .textFieldStyle(.roundedBorder)
+        .monospacedDigit()
+        .focused($rangeFocused)
+        .overlay {
+            if model.rangeError != nil {
+                RoundedRectangle(cornerRadius: 6).strokeBorder(OLSTheme.error, lineWidth: 1.5)
             }
-            .labelsHidden()
-            .frame(minWidth: 160, idealWidth: 200, maxWidth: 260)
-            .accessibilityLabel("Network interface")
-            .onChange(of: model.selectedInterfaceID) { _, _ in
-                model.suggestRangeForSelectedInterfaceIfAppropriate()
-            }
-
-            Menu {
-                rangeOptions
-            } label: {
-                Label("Range", systemImage: "slider.horizontal.3")
-                    .labelStyle(.iconOnly)
-            }
-            .menuStyle(.borderlessButton)
-            .help("Range options")
-            .accessibilityLabel("Range options")
-
-            TextField(
-                "IP, range, or CIDR",
-                text: Binding(
-                    get: { model.rangeText },
-                    set: { model.rangeText = $0; model.markRangeEdited() }
-                )
-            )
-            .textFieldStyle(.roundedBorder)
-            .frame(minWidth: 180, idealWidth: 220, maxWidth: 280)
-            .help("Examples: 192.168.1.0/24 or 192.168.1.1-254")
-            .accessibilityLabel("Scan target range")
-            .onSubmit { model.requestScan() }
-
-            scanStopButton
         }
+        .frame(minWidth: 150, idealWidth: 280, maxWidth: 420)
+        .help("One address, a range such as 192.168.1.1-254, or a subnet such as 192.168.1.0/24. Separate several with commas.")
+        .accessibilityLabel("Range to scan")
+        .accessibilityHint(model.rangeError ?? "Press Return to scan")
+        .onSubmit { model.requestScan() }
     }
 
-    private var scanGroupCompact: some View {
-        HStack(spacing: OLSTheme.controlGap) {
-            Picker("Interface", selection: $model.selectedInterfaceID) {
-                ForEach(model.interfaces) { iface in
-                    Text(iface.displayName).tag(Optional(iface.id))
-                }
-            }
-            .labelsHidden()
-            .frame(maxWidth: 140)
-            .accessibilityLabel("Network interface")
-            .onChange(of: model.selectedInterfaceID) { _, _ in
-                model.suggestRangeForSelectedInterfaceIfAppropriate()
-            }
-
-            TextField(
-                "Target",
-                text: Binding(
-                    get: { model.rangeText },
-                    set: { model.rangeText = $0; model.markRangeEdited() }
-                )
-            )
-            .textFieldStyle(.roundedBorder)
-            .frame(minWidth: 120, maxWidth: 200)
-            .accessibilityLabel("Scan target range")
-            .onSubmit { model.requestScan() }
-
-            scanStopButton
+    private var rangeOptions: some View {
+        Menu {
+            RangeCommands(model: model)
+        } label: {
+            Label("Range options", systemImage: "slider.horizontal.3").labelStyle(.iconOnly)
         }
+        .menuStyle(.button)
+        .fixedSize()
+        .help("Range options")
+        .accessibilityLabel("Range options")
     }
 
     @ViewBuilder
     private var scanStopButton: some View {
         if model.isScanning {
-            Button {
-                model.stopScan()
-            } label: {
-                Label("Stop", systemImage: "stop.fill")
+            Button { model.stopScan() } label: {
+                Label("Stop", systemImage: "stop.fill").frame(minWidth: 60)
             }
-            .keyboardShortcut(".", modifiers: [.command])
-            .accessibilityLabel("Stop scan")
-            .help("Stop scan (⌘.)")
+            .help("Stop the scan (⌘.)")
         } else {
-            Button {
-                model.requestScan()
-            } label: {
-                Label("Scan", systemImage: "play.fill")
+            Button { model.requestScan() } label: {
+                Label("Scan", systemImage: "play.fill").frame(minWidth: 60)
             }
-            .keyboardShortcut("r", modifiers: [.command])
             .buttonStyle(.borderedProminent)
-            .tint(OLSTheme.accent)
-            .accessibilityLabel("Start scan")
-            .help("Start scan (⌘R)")
+            .tint(OLSTheme.accentFill)
+            .help("Scan this range (⌘R)")
         }
     }
+}
 
-    @ViewBuilder
-    private var rangeOptions: some View {
-        Button("Use Interface Subnet") { model.applySelectedInterfaceSubnet() }
-        Button("Snap to /24") { model.applyClassC() }
+/// Range helpers, shared by the scan bar and the Scan menu.
+@MainActor
+struct RangeCommands: View {
+    let model: ScanSessionViewModel
+
+    var body: some View {
+        Button(model.scanAllInterfaces ? "Use All Interface Subnets" : "Use Interface Subnet") {
+            model.applySelectedInterfaceSubnet()
+        }
+        Button("Expand to Whole /24") { model.applyClassC() }
         Divider()
         Button("Refresh Interfaces") { model.refreshInterfaces(selectPreferred: false) }
     }
+}
 
-    private var filterMenu: some View {
-        Menu {
-            filterMenuContent
-        } label: {
-            Label {
-                Text(filterActive ? "Filters●" : "Filters")
-            } icon: {
-                Image(systemName: "line.3.horizontal.decrease.circle")
+/// Second row: which results are visible and why.
+@MainActor
+struct ResultsBar: View {
+    @Bindable var model: ScanSessionViewModel
+    let counts: ResultCounts
+
+    var body: some View {
+        HStack(spacing: OLSTheme.controlGap) {
+            Menu {
+                FilterToggles(model: model)
+                Divider()
+                Button("Clear Filters") { model.clearFilters() }
+                    .disabled(!model.filter.isActive)
+            } label: {
+                Label(
+                    model.filter.label,
+                    systemImage: model.filter.isActive
+                        ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
+                )
+                .labelStyle(.titleAndIcon)
             }
-        }
-        .menuStyle(.borderlessButton)
-        .help(filterActive ? "Filters active" : "Filters")
-        .accessibilityLabel(filterActive ? "Filters, active" : "Filters")
-        .foregroundStyle(filterActive ? OLSTheme.accent : OLSTheme.text)
-    }
+            .menuStyle(.button)
+            .fixedSize()
+            .help("Choose which devices are shown")
+            .accessibilityLabel("Filter")
+            .accessibilityValue(model.filter.accessibilityDescription)
 
-    @ViewBuilder
-    private var filterMenuContent: some View {
-        Toggle("Responding only", isOn: $model.showOnlineOnly)
-        Toggle("Favorites only", isOn: $model.showFavoritesOnly)
-        Divider()
-        Button("Clear Filters") {
-            model.searchText = ""
-            model.showOnlineOnly = false
-            model.showFavoritesOnly = false
-            model.recomputeEmptyState()
-        }
-        .disabled(!filterActive)
-    }
+            if model.filter.isActive {
+                Button("Clear") { model.clearFilters() }
+                    .help("Clear filters and search (⇧⌘K)")
+                    .accessibilityLabel("Clear filters and search")
+            }
 
-    private var searchField: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass")
+            Text(counts.summary)
+                .font(.callout)
+                .monospacedDigit()
                 .foregroundStyle(OLSTheme.mutedText)
-            TextField("Search", text: $model.searchText)
-                .textFieldStyle(.plain)
-                .accessibilityLabel("Search results")
-        }
-        .padding(.horizontal, OLSTheme.controlGap)
-        .padding(.vertical, 5)
-        .background(OLSTheme.surface)
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(OLSTheme.border, lineWidth: 1)
-        )
-    }
+                .lineLimit(1)
+                .help(counts.hidden > 0 ? "\(counts.hidden) hidden by filters or search" : "Nothing is hidden")
 
-    private var inspectorToggle: some View {
-        Toggle(isOn: $model.showInspector) {
-            Image(systemName: "sidebar.trailing")
+            Spacer(minLength: OLSTheme.controlGap)
+
+            SearchField(
+                text: $model.filter.searchText,
+                prompt: "Name, IP, MAC, service",
+                accessibilityLabel: "Search results",
+                focusRequests: model.searchFocusRequests
+            )
+            .frame(minWidth: 130, idealWidth: 210, maxWidth: 230)
+            .help("Search name, IP, MAC, vendor, or service (⌘F)")
         }
-        .toggleStyle(.button)
-        .help("Toggle inspector")
-        .accessibilityLabel("Toggle inspector")
+        .padding(.horizontal, OLSTheme.contentInset)
+        .padding(.bottom, 10)
+    }
+}
+
+/// Filter switches, shared by the results bar and the View menu.
+@MainActor
+struct FilterToggles: View {
+    @Bindable var model: ScanSessionViewModel
+
+    var body: some View {
+        Toggle("Responded Only", isOn: $model.filter.respondedOnly)
+        Toggle("Favorites Only", isOn: $model.filter.favoritesOnly)
     }
 }

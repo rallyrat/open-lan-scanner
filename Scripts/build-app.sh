@@ -16,14 +16,21 @@ CONFIG="${CONFIG:-release}"
 # Prefer a local scratch path — external volumes with spaces can break SwiftPM indexes.
 # Override BUILD_PATH for concurrent builds (CI / ASan / packaging) to avoid clobbering.
 BUILD_PATH="${BUILD_PATH:-/tmp/open-lan-scanner-build}"
-DIST="$ROOT/dist"
+# DIST_DIR and BUNDLE_ID keep test builds apart from release output and the installed app's settings.
+DIST="${DIST_DIR:-$ROOT/dist}"
+BUNDLE_ID="${BUNDLE_ID:-}"
+# UNIVERSAL=1 builds arm64 + x86_64.
+ARCH_FLAGS=()
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  ARCH_FLAGS=(--arch arm64 --arch x86_64)
+fi
 APP="$DIST/OpenLANScanner.app"
 mkdir -p "$DIST"
 
 echo "==> Building OpenLANScanner $VERSION ($CONFIG) → $BUILD_PATH"
-swift build -c "$CONFIG" --product OpenLANScanner --build-path "$BUILD_PATH"
+swift build -c "$CONFIG" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product OpenLANScanner --build-path "$BUILD_PATH"
 
-EXECUTABLE="$(swift build -c "$CONFIG" --show-bin-path --build-path "$BUILD_PATH")/OpenLANScanner"
+EXECUTABLE="$(swift build -c "$CONFIG" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path --build-path "$BUILD_PATH")/OpenLANScanner"
 
 if [[ ! -x "$EXECUTABLE" ]]; then
   echo "error: built executable not found" >&2
@@ -38,86 +45,41 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$EXECUTABLE" "$APP/Contents/MacOS/OpenLANScanner"
 cp "$ROOT/App/Info.plist" "$APP/Contents/Info.plist"
 
-if [[ -f "$ROOT/Resources/Icon/AppIcon.icns" ]]; then
-  cp "$ROOT/Resources/Icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
-else
-  echo "warning: AppIcon.icns missing" >&2
-fi
+# App icon, and a teal accent for controls. macOS still honours an accent chosen in System Settings.
+xcrun actool "$ROOT/Resources/Assets.xcassets" --compile "$APP/Contents/Resources" \
+  --platform macosx --minimum-deployment-target 14.0 --accent-color AccentColor --app-icon AppIcon \
+  --output-partial-info-plist "$BUILD_PATH/assets-info.plist" >/dev/null
+test -f "$APP/Contents/Resources/Assets.car" || { echo "error: asset catalog was not compiled" >&2; exit 1; }
+xcrun assetutil --info "$APP/Contents/Resources/Assets.car" | grep -q '"Name" : "AppIcon"' \
+  || { echo "error: app icon missing from the asset catalog" >&2; exit 1; }
+# After actool, which writes a reduced AppIcon.icns of its own.
+cp "$ROOT/Resources/Icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
-# SPM resource bundle — place where both Xcode-style and classic SwiftPM accessors look.
-PRODUCTS_CONFIG="Release"
-if [[ "$CONFIG" != "release" ]]; then
-  PRODUCTS_CONFIG="Debug"
-fi
-RESOURCE_BUNDLE="$(dirname "$EXECUTABLE")/OpenLANScanner_OpenLANScannerCore.bundle"
-if [[ ! -d "$RESOURCE_BUNDLE" ]]; then
-  RESOURCE_BUNDLE="$BUILD_PATH/out/Products/${PRODUCTS_CONFIG}/OpenLANScanner_OpenLANScannerCore.bundle"
-fi
-if [[ ! -d "$RESOURCE_BUNDLE" ]]; then
-  # Classic SwiftPM triple layout (seen on some CI runners).
-  RESOURCE_BUNDLE="$(echo "$BUILD_PATH"/*/release/OpenLANScanner_OpenLANScannerCore.bundle | awk '{print $1}')"
-fi
-if [[ -d "$RESOURCE_BUNDLE" ]]; then
-  BUNDLE_NAME="$(basename "$RESOURCE_BUNDLE")"
-  # Keep resources under Contents/ only — files at the .app root are unsealed and break codesign.
-  # --norsrc/--noextattr avoid reintroducing AppleDouble sidecars into the bundle.
-  ditto --norsrc --noextattr "$RESOURCE_BUNDLE" "$APP/Contents/Resources/$BUNDLE_NAME"
-  # Also beside the executable for classic SwiftPM layouts that resolve relative to the binary.
-  ditto --norsrc --noextattr "$RESOURCE_BUNDLE" "$APP/Contents/MacOS/$BUNDLE_NAME"
-  # Ensure a loadable Info.plist exists for flat SPM bundles (OUI/ at bundle root).
-  for DEST in \
-    "$APP/Contents/Resources/$BUNDLE_NAME" \
-    "$APP/Contents/MacOS/$BUNDLE_NAME"
-  do
-    if [[ -d "$DEST/OUI" && ! -f "$DEST/Contents/Info.plist" && ! -f "$DEST/Info.plist" ]]; then
-      /usr/bin/plutil -create xml1 "$DEST/Info.plist"
-      /usr/bin/plutil -insert CFBundleIdentifier -string "org.openlanscanner.OpenLANScannerCore" "$DEST/Info.plist"
-      /usr/bin/plutil -insert CFBundleName -string "OpenLANScanner_OpenLANScannerCore" "$DEST/Info.plist"
-      /usr/bin/plutil -insert CFBundlePackageType -string "BNDL" "$DEST/Info.plist"
-    fi
-  done
-  # Direct CSV copy so launch never depends solely on SPM bundle discovery.
-  mkdir -p "$APP/Contents/Resources/OUI"
-  OUI_SAMPLE=""
-  for candidate in \
-    "$RESOURCE_BUNDLE/OUI/oui-sample.csv" \
-    "$RESOURCE_BUNDLE/Contents/Resources/OUI/oui-sample.csv" \
-    "$APP/Contents/Resources/$BUNDLE_NAME/OUI/oui-sample.csv" \
-    "$APP/Contents/Resources/$BUNDLE_NAME/Contents/Resources/OUI/oui-sample.csv"
-  do
-    if [[ -f "$candidate" ]]; then
-      OUI_SAMPLE="$candidate"
-      break
-    fi
-  done
-  if [[ -n "$OUI_SAMPLE" ]]; then
-    cp -f "$OUI_SAMPLE" "$APP/Contents/Resources/OUI/oui-sample.csv"
-  fi
-else
-  echo "warning: SPM resource bundle not found; OUI sample may be unavailable" >&2
-fi
+mkdir -p "$APP/Contents/Resources/OUI"
+cp "$ROOT/Resources/OUI/oui-sample.csv" "$APP/Contents/Resources/OUI/oui-sample.csv"
 
 # Strip any stray AppleDouble / Finder metadata before signing.
 find "$APP" \( -name '._*' -o -name '.DS_Store' \) -delete 2>/dev/null || true
 
 /usr/bin/plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 /usr/bin/plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
-/usr/bin/plutil -replace CFBundleIconFile -string "AppIcon" "$APP/Contents/Info.plist" 2>/dev/null \
-  || /usr/bin/plutil -insert CFBundleIconFile -string "AppIcon" "$APP/Contents/Info.plist"
+
+if [[ -n "$BUNDLE_ID" ]]; then
+  /usr/bin/plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP/Contents/Info.plist"
+fi
 
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 if command -v codesign >/dev/null 2>&1; then
   if [[ "$SIGN_IDENTITY" == "-" ]]; then
     echo "==> Ad-hoc code signature (not notarized)"
-    codesign --force --deep --sign - "$APP"
+    codesign --force --sign - "$APP"
   else
     echo "==> Signing with identity: $SIGN_IDENTITY"
-    ENTITLEMENTS="${ENTITLEMENTS:-}"
-    if [[ -n "$ENTITLEMENTS" && -f "$ENTITLEMENTS" ]]; then
-      codesign --force --deep --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP"
-    else
-      codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
-    fi
+    ENTITLEMENTS="${ENTITLEMENTS:-$ROOT/App/OpenLANScanner.entitlements}"
+    test -f "$ENTITLEMENTS" || { echo "error: entitlements not found: $ENTITLEMENTS" >&2; exit 1; }
+    # The bundle has no nested code, so one signature covers it. Never use --deep for distribution.
+    codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP"
+    codesign --verify --strict --deep --verbose=2 "$APP"
   fi
 fi
 

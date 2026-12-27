@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DIST="$ROOT/dist"
+DIST="${DIST_DIR:-$ROOT/dist}"
 
 if [[ ! -d "$DIST" ]]; then
   echo "error: dist/ missing" >&2
@@ -14,9 +14,10 @@ fi
 cd "$DIST"
 rm -f SHA256SUMS.txt
 shopt -s nullglob
-files=(OpenLANScanner-*.zip OpenLANScanner-*.dmg)
+VERSION="${VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION")}"
+files=(OpenLANScanner-"$VERSION"-*.zip OpenLANScanner-"$VERSION"-*.dmg)
 if [[ ${#files[@]} -eq 0 ]]; then
-  echo "error: no OpenLANScanner-*.zip/dmg artifacts in dist/" >&2
+  echo "error: no OpenLANScanner-$VERSION artifacts in $DIST" >&2
   exit 1
 fi
 for f in "${files[@]}"; do

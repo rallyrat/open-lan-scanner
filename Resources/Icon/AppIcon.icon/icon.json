@@ -1,0 +1,82 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.1373,0.5765,0.5373,1.0000",
+      "srgb:0.0196,0.0784,0.1216,1.0000"
+    ]
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "device.svg",
+          "name": "device",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": true
+    },
+    {
+      "layers": [
+        {
+          "image-name": "ring.svg",
+          "name": "ring",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": true
+    },
+    {
+      "layers": [
+        {
+          "image-name": "beam.svg",
+          "name": "beam",
+          "glass": false
+        },
+        {
+          "image-name": "glow.svg",
+          "name": "glow",
+          "glass": false
+        },
+        {
+          "image-name": "inner-rings.svg",
+          "name": "inner-rings",
+          "glass": false
+        },
+        {
+          "image-name": "scope.svg",
+          "name": "scope",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

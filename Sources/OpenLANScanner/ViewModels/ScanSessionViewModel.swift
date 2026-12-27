@@ -8,12 +8,28 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class ScanSessionViewModel {
+    /// Sentinel picker value: scan every scannable interface subnet.
+    static let allInterfacesID = "__all_interfaces__"
+
     var interfaces: [NetworkInterfaceInfo] = []
+    private var isIPv6Only = false
     var selectedInterfaceID: String?
-    var rangeText: String = ""
-    var searchText: String = ""
-    var showOnlineOnly = false
-    var showFavoritesOnly = false
+    var rangeText: String = "" {
+        // Once guidance is showing, keep it current so it clears as soon as the range is valid.
+        didSet { if rangeError != nil { rangeError = Self.guidance(for: rangeText, example: exampleRange) } }
+    }
+    /// Inline guidance under the range field. Set only after someone tries to submit.
+    private(set) var rangeError: String?
+    /// Incremented when a control should take keyboard focus.
+    private(set) var rangeFocusRequests = 0
+    private(set) var searchFocusRequests = 0
+    /// Current table filter. Changing it never alters the startup preference.
+    var filter: HostFilter
+    /// Startup preference: begin each launch with "Responded only".
+    /// Uses the pre-0.2.0 filter key, so an existing choice carries over.
+    var startWithRespondedOnly: Bool {
+        didSet { defaults.set(startWithRespondedOnly, forKey: "ols.filter.onlineOnly") }
+    }
     var hosts: [HostRecord] = []
     var selectedHostID: String?
     var progress = ScanProgress()
@@ -23,36 +39,43 @@ final class ScanSessionViewModel {
     var permissionWarning: String?
     var actionBanner: String?
     var showLargeRangeConfirm = false
-    var pendingAddressCount = 0
+    /// Range awaiting large-scan confirmation. Exactly this range runs if it is confirmed.
+    private(set) var pendingScan: AddressRangeExpansion?
+    var pendingAddressCount: Int { pendingScan?.count ?? 0 }
+    var showHistory = false
+    /// Device whose favorite name and notes are being edited in a sheet.
+    var favoriteBeingEdited: HostRecord?
     var preferences: ScanPreferences
     var showInspector = true
     var elapsed: TimeInterval = 0
     var rangeEditedManually = false
     var selectedHostIDs: Set<String> = []
-    var emptyState: EmptyStateKind = .firstLaunch
     var history: [ScanSnapshot] = []
-    var historyRetention: Int = 50 {
-        didSet {
-            UserDefaults.standard.set(historyRetention, forKey: "ols.history.retention")
-        }
+    var historyRetention: Int {
+        didSet { defaults.set(historyRetention, forKey: "ols.history.retention") }
     }
     var vendorLookup: OUIVendorLookup
     /// Compact results-table density (persisted).
-    var compactTableDensity: Bool = UserDefaults.standard.bool(forKey: "ols.table.compact") {
-        didSet { UserDefaults.standard.set(compactTableDensity, forKey: "ols.table.compact") }
+    var compactTableDensity: Bool {
+        didSet { defaults.set(compactTableDensity, forKey: "ols.table.compact") }
     }
-    /// Optional columns hidden by default; persisted independently.
-    var showMACColumn: Bool = UserDefaults.standard.object(forKey: "ols.column.visible.mac") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(showMACColumn, forKey: "ols.column.visible.mac") }
+    /// Column order, visibility, and user-chosen widths (persisted).
+    var tableLayout: ResultsTableLayout {
+        didSet { if tableLayout != oldValue { tableLayout.save(to: defaults) } }
     }
-    var showVendorColumn: Bool = UserDefaults.standard.object(forKey: "ols.column.visible.vendor") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(showVendorColumn, forKey: "ols.column.visible.vendor") }
+    var sortColumn: String {
+        didSet { defaults.set(sortColumn, forKey: "ols.sort.column") }
+    }
+    var sortAscending: Bool {
+        didSet { defaults.set(sortAscending, forKey: "ols.sort.ascending") }
     }
 
     enum EmptyStateKind: Equatable {
         case firstLaunch
         case noInterface
+        case ipv6Only
         case scanning
+        case stopped
         case noDevices
         case permissionDenied
         case noFilterMatches
@@ -65,6 +88,7 @@ final class ScanSessionViewModel {
         case selectedRows
     }
 
+    private let defaults: UserDefaults
     private let engine: ScanEngine
     private let interfaceEnumerator: InterfaceEnumerating
     private let favoritesStore: FavoritesStoring
@@ -76,41 +100,55 @@ final class ScanSessionViewModel {
     private var activeGeneration: UUID?
     private var scanConsumerTask: Task<Void, Never>?
     private var hasCompletedScan = false
-    /// True only when launched with explicit `--demo-ui` / `OLS_DEMO_UI=1`.
-    private(set) var isDemoScreenshotMode = false
+    /// Target of the running scan. The field stays editable, so history must not read it later.
+    private(set) var activeTarget = ""
+    /// True only for the mock-backed model created by `--demo-ui` / `OLS_DEMO_UI=1`.
+    let isDemo: Bool
 
     init(
         engine: ScanEngine = ScanEngine(),
         interfaceEnumerator: InterfaceEnumerating = SystemInterfaceEnumerator(),
         favoritesStore: FavoritesStoring? = nil,
-        preferencesStore: PreferencesStoring = UserDefaultsPreferencesStore(),
-        historyStore: ScanHistoryStoring? = nil
+        preferencesStore: PreferencesStoring? = nil,
+        historyStore: ScanHistoryStoring? = nil,
+        defaults: UserDefaults = .standard,
+        isDemo: Bool = false
     ) {
         self.engine = engine
         self.interfaceEnumerator = interfaceEnumerator
+        self.defaults = defaults
+        self.isDemo = isDemo
+        let preferencesStore = preferencesStore ?? UserDefaultsPreferencesStore(defaults: defaults)
         self.preferencesStore = preferencesStore
-        self.preferences = preferencesStore.load()
-        if let favoritesStore {
-            self.favoritesStore = favoritesStore
-        } else {
-            self.favoritesStore = (try? FileFavoritesStore.applicationSupportStore())
-                ?? InMemoryFavoritesStore()
-        }
-        if let historyStore {
-            self.historyStore = historyStore
-        } else {
-            self.historyStore = (try? FileScanHistoryStore.applicationSupportStore())
-                ?? InMemoryScanHistoryStore()
-        }
-        if UserDefaults.standard.object(forKey: "ols.history.retention") != nil {
-            historyRetention = max(5, UserDefaults.standard.integer(forKey: "ols.history.retention"))
-        }
+        preferences = preferencesStore.load()
+        self.favoritesStore = favoritesStore
+            ?? (try? FileFavoritesStore.applicationSupportStore())
+            ?? InMemoryFavoritesStore()
+        // The view model applies the user's retention; the store only enforces the upper bound.
+        self.historyStore = historyStore
+            ?? (try? FileScanHistoryStore.applicationSupportStore(retentionLimit: Self.maxHistoryRetention))
+            ?? InMemoryScanHistoryStore(retentionLimit: Self.maxHistoryRetention)
+
+        let respondedOnly = defaults.object(forKey: "ols.filter.onlineOnly") as? Bool ?? true
+        startWithRespondedOnly = respondedOnly
+        filter = HostFilter(respondedOnly: respondedOnly)
+        let savedRetention = defaults.object(forKey: "ols.history.retention") as? Int ?? 50
+        historyRetention = min(Self.maxHistoryRetention, max(5, savedRetention))
+        compactTableDensity = defaults.bool(forKey: "ols.table.compact")
+        tableLayout = ResultsTableLayout.load(from: defaults)
+        sortColumn = defaults.string(forKey: "ols.sort.column") ?? "hostname"
+        sortAscending = defaults.object(forKey: "ols.sort.ascending") as? Bool ?? true
+
         // Load OUI once (property no longer defaults to a second parse).
         vendorLookup = .loadDefault()
         refreshInterfaces(selectPreferred: true)
         reloadFavorites()
         reloadHistory()
     }
+
+    static let maxHistoryRetention = 200
+    static let localNetworkDeniedMessage =
+        "Local Network access is off. Turn on Open LAN Scanner in System Settings → Privacy & Security → Local Network."
 
     var vendorDatasetDescription: String {
         let meta = vendorLookup.metadata
@@ -119,107 +157,90 @@ final class ScanSessionViewModel {
     }
 
     var selectedInterface: NetworkInterfaceInfo? {
-        interfaces.first(where: { $0.id == selectedInterfaceID })
+        guard !scanAllInterfaces else { return nil }
+        return interfaces.first(where: { $0.id == selectedInterfaceID })
     }
 
+    var scanAllInterfaces: Bool {
+        selectedInterfaceID == Self.allInterfacesID
+    }
+
+    /// The device shown in the inspector. A device hidden by the current filter is not selected,
+    /// so the inspector, commands, and export can never act on a row the user cannot see.
     var selectedHost: HostRecord? {
-        hosts.first(where: { $0.id == selectedHostID })
+        guard let host = hosts.first(where: { $0.id == selectedHostID }) else { return nil }
+        return filter.apply(to: [host]).first
     }
 
-    var filteredHosts: [HostRecord] {
-        var rows = hosts
-        if showOnlineOnly {
-            rows = rows.filter { $0.status == .online }
-        }
-        if showFavoritesOnly {
-            rows = rows.filter(\.isFavorite)
-        }
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !query.isEmpty {
-            rows = rows.filter { host in
-                host.ip.dotted.lowercased().contains(query)
-                    || (host.hostname?.lowercased().contains(query) ?? false)
-                    || (host.macAddress?.lowercased().contains(query) ?? false)
-                    || (host.vendor?.lowercased().contains(query) ?? false)
-                    || (host.customName?.lowercased().contains(query) ?? false)
-                    || host.displayName.lowercased().contains(query)
-                    || host.services.contains { $0.name.lowercased().contains(query) }
-            }
-        }
-        return rows.sorted { $0.ip < $1.ip }
+    /// Every selected row that is currently visible.
+    var selectedHosts: [HostRecord] {
+        let ids = selectedHostIDs.isEmpty ? Set([selectedHostID].compactMap { $0 }) : selectedHostIDs
+        guard !ids.isEmpty else { return [] }
+        return filter.apply(to: hosts.filter { ids.contains($0.id) })
     }
 
-    func recomputeEmptyState() {
-        if interfaces.filter(\.isUp).isEmpty {
-            emptyState = .noInterface
-        } else if permissionWarning != nil && hosts.filter({ $0.status == .online }).isEmpty && hasCompletedScan {
-            emptyState = .permissionDenied
-        } else if isScanning {
-            emptyState = .scanning
-        } else if !hosts.isEmpty && filteredHosts.isEmpty {
-            emptyState = .noFilterMatches
-        } else if hasCompletedScan && hosts.filter({ $0.status == .online }).isEmpty {
-            emptyState = .noDevices
-        } else if hosts.isEmpty {
-            emptyState = .firstLaunch
-        } else {
-            emptyState = .idleWithResults
-        }
+    /// Combined subnet expression for all up, non-loopback interfaces.
+    var allInterfacesScanExpression: String {
+        interfaces.combinedScanExpression(includeVPN: true)
     }
 
-    /// Loads fictional RFC 5737 documentation hosts. Does not probe the network.
-    func loadDemoScreenshotData() {
-        isDemoScreenshotMode = true
-        isScanning = false
-        hasCompletedScan = true
+    var filteredHosts: [HostRecord] { filter.apply(to: hosts) }
+
+    /// Show every row. Used by the toolbar, menu command, and empty state alike.
+    func clearFilters() {
+        filter = .showAll
+    }
+
+    func focusSearch() { searchFocusRequests += 1 }
+    func focusRange() { rangeFocusRequests += 1 }
+
+    var emptyState: EmptyStateKind {
+        if isScanning { return .scanning }
+        let responded = hosts.contains { $0.status == .online }
+        if hasCompletedScan, !responded, permissionWarning != nil { return .permissionDenied }
+        if !hosts.isEmpty {
+            guard filteredHosts.isEmpty else { return .idleWithResults }
+            let onlyHidesSilentRows = !responded && filter == HostFilter(respondedOnly: true)
+            return onlyHidesSilentRows && hasCompletedScan ? .noDevices : .noFilterMatches
+        }
+        if !interfaces.contains(where: \.isUp) { return isIPv6Only ? .ipv6Only : .noInterface }
+        if progress.phase == .stopped { return .stopped }
+        return hasCompletedScan ? .noDevices : .firstLaunch
+    }
+
+    /// Replaces the results with fictional fixtures. Only meaningful for the demo model.
+    func loadDemoResults(_ records: [HostRecord], completed: Bool = true) {
+        precondition(isDemo)
+        hosts = records
+        hasCompletedScan = completed
+        let responded = records.filter { $0.status == .online }.count
+        progress = ScanProgress(
+            completed: completed ? 254 : 0, total: completed ? 254 : 0,
+            onlineCount: responded, phase: completed ? .completed : .idle
+        )
+        elapsed = completed ? 4.2 : 0
+        statusMessage = "Demo data. No network probes are sent."
         permissionWarning = nil
         errorMessage = nil
-        rangeEditedManually = true
-        rangeText = DemoScreenshotCatalog.rangeText
-        // Replace live adapters so screenshots never leak private interface addresses.
-        let demoInterface = NetworkInterfaceInfo(
-            name: "en0",
-            displayName: "Demo Wi‑Fi",
-            ipv4: IPv4Address(string: "203.0.113.10")!,
-            prefixLength: 24,
-            isUp: true,
-            isLoopback: false,
-            isLikelyVPN: false
-        )
-        interfaces = [demoInterface]
-        selectedInterfaceID = demoInterface.id
-        hosts = DemoScreenshotCatalog.hosts()
-        selectDemoHost(ip: "203.0.113.20")
-        showInspector = true
-        showOnlineOnly = false
-        showFavoritesOnly = false
-        searchText = ""
-        progress = ScanProgress(
-            completed: hosts.count,
-            total: hosts.count,
-            onlineCount: hosts.filter { $0.status == .online }.count,
-            phase: .completed,
-            interfaceNote: DemoScreenshotCatalog.interfaceNote
-        )
-        statusMessage = "Demo data — not a live network scan"
-        actionBanner = "Screenshot mode: fictional TEST-NET-3 hosts (RFC 5737). No network probes were sent."
-        elapsed = 4.2
-        recomputeEmptyState()
+        actionBanner = nil
     }
 
-    func selectDemoHost(ip: String) {
+    func select(ip: String) {
         guard let host = hosts.first(where: { $0.ip.dotted == ip }) else { return }
         selectedHostID = host.id
         selectedHostIDs = [host.id]
     }
 
     func refreshInterfaces(selectPreferred: Bool) {
-        if isDemoScreenshotMode {
-            // Keep fictional adapter only — never reintroduce live addresses mid-capture.
-            return
-        }
         interfaces = interfaceEnumerator.usableIPv4Interfaces()
-        if selectPreferred || selectedInterfaceID == nil {
+        isIPv6Only = interfaceEnumerator.isIPv6Only()
+        let hadAll = selectedInterfaceID == Self.allInterfacesID
+        if hadAll {
+            if rangeText.isEmpty || !rangeEditedManually {
+                rangeText = allInterfacesScanExpression
+            }
+        } else if selectPreferred || selectedInterfaceID == nil
+            || !(interfaces.contains(where: { $0.id == selectedInterfaceID })) {
             if let preferred = (interfaceEnumerator as? SystemInterfaceEnumerator)?.preferredInterface()
                 ?? interfaces.first(where: { $0.isUp && !$0.isLikelyVPN })
                 ?? interfaces.first {
@@ -229,18 +250,30 @@ final class ScanSessionViewModel {
                 }
             }
         }
-        recomputeEmptyState()
     }
 
     func applySelectedInterfaceSubnet() {
+        rangeEditedManually = false
+        if scanAllInterfaces {
+            rangeText = allInterfacesScanExpression
+            let count = interfaces.scannableCount
+            statusMessage = count == 0
+                ? "No scannable interfaces"
+                : "Using \(count) interface subnet\(count == 1 ? "" : "s")"
+            return
+        }
         guard let iface = selectedInterface else { return }
         rangeText = iface.suggestedScanExpression
-        rangeEditedManually = false
         statusMessage = "Using subnet for \(iface.displayName)"
     }
 
     func suggestRangeForSelectedInterfaceIfAppropriate() {
-        guard !rangeEditedManually, let iface = selectedInterface else { return }
+        guard !rangeEditedManually else { return }
+        if scanAllInterfaces {
+            rangeText = allInterfacesScanExpression
+            return
+        }
+        guard let iface = selectedInterface else { return }
         rangeText = iface.suggestedScanExpression
     }
 
@@ -250,6 +283,8 @@ final class ScanSessionViewModel {
             seed = first
         } else if let iface = selectedInterface {
             seed = iface.ipv4
+        } else if let first = interfaces.first(where: \.isScannable) {
+            seed = first.ipv4
         } else {
             return
         }
@@ -304,10 +339,7 @@ final class ScanSessionViewModel {
     }
 
     func copySelectedRows() {
-        let ids = selectedHostIDs.isEmpty
-            ? Set(selectedHostID.map { [$0] } ?? [])
-            : selectedHostIDs
-        let rows = hosts.filter { ids.contains($0.id) }
+        let rows = selectedHosts
         guard !rows.isEmpty else {
             showAction("Nothing selected to copy")
             return
@@ -323,20 +355,17 @@ final class ScanSessionViewModel {
             ].joined(separator: "\t")
         }
         DeviceActions.copyToPasteboard(lines)
-        showAction("Copied \(rows.count) row(s)")
+        showAction(rows.count == 1 ? "Copied 1 row" : "Copied \(rows.count) rows")
     }
 
     func copySelectedIPs() {
-        let ids = selectedHostIDs.isEmpty
-            ? Set(selectedHostID.map { [$0] } ?? [])
-            : selectedHostIDs
-        let ips = hosts.filter { ids.contains($0.id) }.map(\.ip.dotted)
+        let ips = selectedHosts.map(\.ip.dotted)
         guard !ips.isEmpty else {
             showAction("Nothing selected to copy")
             return
         }
         DeviceActions.copyToPasteboard(ips)
-        showAction("Copied \(ips.count) IP(s)")
+        showAction(ips.count == 1 ? "Copied \(ips[0])" : "Copied \(ips.count) IP addresses")
     }
 
     func hosts(for scope: ExportScope) -> [HostRecord] {
@@ -346,10 +375,7 @@ final class ScanSessionViewModel {
         case .filteredResults:
             return filteredHosts
         case .selectedRows:
-            let ids = selectedHostIDs.isEmpty
-                ? Set(selectedHostID.map { [$0] } ?? [])
-                : selectedHostIDs
-            return hosts.filter { ids.contains($0.id) }
+            return selectedHosts
         }
     }
 
@@ -390,7 +416,8 @@ final class ScanSessionViewModel {
             favorites[index].notes = notes
             favorites[index].updatedAt = Date()
         } else {
-            favorites.append(FavoriteDevice(ip: ip, customName: name, notes: notes))
+            let mac = hosts.first(where: { $0.ip == ip })?.macAddress
+            favorites.append(FavoriteDevice(ip: ip, macAddress: mac, customName: name, notes: notes))
         }
         persistFavorites()
         applyFavoritesOverlay()
@@ -431,7 +458,7 @@ final class ScanSessionViewModel {
 
     private func persistHistorySnapshot(progress: ScanProgress) {
         let snapshot = ScanSnapshot(
-            targetExpression: rangeText,
+            targetExpression: activeTarget,
             interfaceNote: progress.interfaceNote ?? selectedInterface?.menuLabel,
             onlineCount: progress.onlineCount,
             probedCount: progress.total,
@@ -455,38 +482,59 @@ final class ScanSessionViewModel {
         return "discovery=[\(discovery)] services=[\(services)] icmp=\(preferences.attemptICMP) bonjour=\(preferences.browseBonjour)"
     }
 
+    /// Example used in guidance: the selected network's own range when there is one.
+    var exampleRange: String {
+        let own = selectedInterface?.suggestedScanExpression ?? ""
+        return own.isEmpty ? "192.168.1.1-192.168.1.254" : own
+    }
+
+    /// Explains why a range cannot be scanned, or nil when it can.
+    static func guidance(for text: String, example: String) -> String? {
+        do {
+            _ = try AddressRangeParser.parse(text)
+            return nil
+        } catch AddressParseError.tooManyAddresses {
+            return "That range is too large. Scan up to \(AddressRangeParser.absoluteMaxAddresses.formatted()) addresses at a time, for example \(example)."
+        } catch AddressParseError.ipv6Unsupported {
+            return "IPv6 addresses can’t be scanned. Use IPv4, for example \(example)."
+        } catch AddressParseError.empty {
+            return "Enter a range to scan, for example \(example)."
+        } catch {
+            let reason = error.localizedDescription.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            return "\(reason). Try \(example)."
+        }
+    }
+
+    /// The only way to begin a scan. Buttons, Return, and menu commands all arrive here.
     func requestScan() {
-        if isDemoScreenshotMode {
-            statusMessage = "Demo mode — live scanning disabled"
-            showAction("Demo screenshot mode does not send network probes. Relaunch without --demo-ui to scan.")
+        errorMessage = nil
+        showLargeRangeConfirm = false
+        pendingScan = nil
+        guard let expansion = try? AddressRangeParser.parse(rangeText) else {
+            rangeError = Self.guidance(for: rangeText, example: exampleRange)
+            focusRange()
             return
         }
-        errorMessage = nil
-        do {
-            let expansion = try AddressRangeParser.parse(rangeText)
-            pendingAddressCount = expansion.count
-            if expansion.count >= preferences.largeRangeWarningThreshold {
-                showLargeRangeConfirm = true
-            } else {
-                startScan(addresses: expansion.addresses)
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-            statusMessage = "Invalid range"
+        rangeError = nil
+        if expansion.count >= preferences.largeRangeWarningThreshold {
+            pendingScan = expansion
+            showLargeRangeConfirm = true
+        } else {
+            startScan(expansion)
         }
     }
 
     func confirmLargeRangeScan() {
         showLargeRangeConfirm = false
-        if isDemoScreenshotMode { return }
-        guard let expansion = try? AddressRangeParser.parse(rangeText) else { return }
-        startScan(addresses: expansion.addresses)
+        guard let expansion = pendingScan else { return }
+        pendingScan = nil
+        startScan(expansion)
     }
 
     func stopScan() {
+        guard isScanning else { return }
         scanConsumerTask?.cancel()
         scanConsumerTask = nil
-        let generation = activeGeneration
         activeGeneration = nil
         Task {
             await engine.cancel()
@@ -494,9 +542,7 @@ final class ScanSessionViewModel {
         isScanning = false
         progress.phase = .stopped
         stopElapsed()
-        statusMessage = "Scan stopped"
-        recomputeEmptyState()
-        _ = generation
+        statusMessage = "Scan stopped after \(progress.completed) of \(progress.total) addresses. Not saved to history."
     }
 
     func markRangeEdited() {
@@ -507,24 +553,34 @@ final class ScanSessionViewModel {
         actionBanner = message
     }
 
-    private func startScan(addresses: [IPv4Address]) {
+    private func startScan(_ expansion: AddressRangeExpansion) {
+        let addresses = expansion.addresses
+        activeTarget = expansion.expression
         scanConsumerTask?.cancel()
         activeGeneration = nil
         permissionWarning = nil
+        actionBanner = nil
+        // Selection is kept by address and reappears if the same device responds again.
         hosts.removeAll()
-        selectedHostIDs.removeAll()
         applyFavoritesAsSeeds()
         isScanning = true
         progress = ScanProgress(total: addresses.count, phase: .running)
         statusMessage = "Scanning \(addresses.count) addresses…"
         scanStartedAt = Date()
         startElapsed()
-        recomputeEmptyState()
 
         let iface = selectedInterface
-        let constraint = ScanInterfaceConstraint(bsdName: iface?.name, ipv4: iface?.ipv4)
+        // Multi-subnet scans must not bind to a single interface (other subnets would miss).
+        let constraint: ScanInterfaceConstraint
         var note: String?
-        if let iface {
+        if scanAllInterfaces {
+            constraint = .none
+            let names = interfaces.filter(\.isScannable).map(\.displayName)
+            note = names.isEmpty
+                ? "All interfaces — none available"
+                : "All interfaces (\(names.joined(separator: ", ")))"
+        } else if let iface {
+            constraint = ScanInterfaceConstraint(bsdName: iface.name, ipv4: iface.ipv4)
             note = iface.menuLabel
             if !iface.isUp {
                 note = (note ?? "") + " — adapter appears down; results may be incomplete."
@@ -533,6 +589,7 @@ final class ScanSessionViewModel {
                 note = (note ?? "") + " — VPN interfaces may not reflect LAN neighbors."
             }
         } else {
+            constraint = .none
             note = "No interface selected; scanning without interface binding."
         }
 
@@ -559,7 +616,7 @@ final class ScanSessionViewModel {
                     upsert(host)
                 }
                 if event.progress.localNetworkDenied {
-                    permissionWarning = "Local Network access is denied. Enable Open LAN Scanner in System Settings → Privacy & Security → Local Network."
+                    permissionWarning = Self.localNetworkDeniedMessage
                 }
                 if event.progress.isFinished {
                     isScanning = false
@@ -567,14 +624,18 @@ final class ScanSessionViewModel {
                     stopElapsed()
                     switch event.progress.phase {
                     case .stopped:
-                        statusMessage = "Scan stopped — \(event.progress.onlineCount) responded"
+                        statusMessage = "Scan stopped. Not saved to history."
                     case .failed:
                         statusMessage = "Scan failed"
                     default:
-                        statusMessage = "\(event.progress.onlineCount) responded of \(event.progress.total) probed"
-                        persistHistorySnapshot(progress: event.progress)
+                        statusMessage = "\(event.progress.onlineCount) responded of \(event.progress.total) addresses checked"
+                        // Blocked probes say nothing about the network, so they must not enter history.
+                        if event.progress.localNetworkDenied {
+                            statusMessage += ". Not saved: Local Network access is blocked."
+                        } else {
+                            persistHistorySnapshot(progress: event.progress)
+                        }
                     }
-                    recomputeEmptyState()
                 }
             }
         }
@@ -598,16 +659,15 @@ final class ScanSessionViewModel {
     }
 
     private func applyFavoritesOverlay() {
-        let favoriteIPs = Set(favorites.map(\.ip))
+        let byIP = Dictionary(favorites.map { ($0.ip, $0) }, uniquingKeysWith: { _, last in last })
         for index in hosts.indices {
-            let ip = hosts[index].ip
-            hosts[index].isFavorite = favoriteIPs.contains(ip)
-            if let favorite = favorites.first(where: { $0.ip == ip }) {
-                hosts[index].customName = favorite.customName.isEmpty ? hosts[index].customName : favorite.customName
-                hosts[index].notes = favorite.notes
-                if hosts[index].macAddress == nil {
-                    hosts[index].macAddress = favorite.macAddress
-                }
+            // Custom names and notes exist only on favorites, so clearing them must clear the row.
+            let favorite = byIP[hosts[index].ip]
+            hosts[index].isFavorite = favorite != nil
+            hosts[index].customName = favorite.flatMap { $0.customName.isEmpty ? nil : $0.customName }
+            hosts[index].notes = favorite.flatMap { $0.notes.isEmpty ? nil : $0.notes }
+            if hosts[index].macAddress == nil {
+                hosts[index].macAddress = favorite?.macAddress
             }
         }
     }

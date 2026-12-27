@@ -29,9 +29,11 @@ Scratch builds default to `/tmp/open-lan-scanner-build` because some external vo
 |---|---|
 | `Sources/OpenLANScannerCore/` | Discovery engine, models, export, persistence |
 | `Sources/OpenLANScanner/` | SwiftUI / AppKit UI |
-| `Tests/OpenLANScannerCoreTests/` | Deterministic unit tests |
-| `Scripts/` | Build, package, OUI download |
-| `Resources/Icon/` | App icon source and `.icns` |
+| `Tests/OpenLANScannerCoreTests/` | Deterministic core tests |
+| `Tests/OpenLANScannerTests/` | View model and results table tests with fictional hosts |
+| `Scripts/` | Build, package, sign, notarize, verify, OUI download |
+| `Resources/Icon/` | App icon sources (see `Docs/DISTRIBUTION.md`) |
+| `Resources/Assets.xcassets/` | Accent color |
 | `Docs/` | Architecture, distribution, maintainers |
 
 ## Checks before opening a PR

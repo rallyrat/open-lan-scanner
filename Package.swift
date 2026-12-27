@@ -16,10 +16,7 @@ let package = Package(
         .target(
             name: "OpenLANScannerCore",
             dependencies: [],
-            path: "Sources/OpenLANScannerCore",
-            resources: [
-                .copy("Resources/OUI")
-            ]
+            path: "Sources/OpenLANScannerCore"
         ),
         .executableTarget(
             name: "OpenLANScanner",
@@ -42,6 +39,12 @@ let package = Package(
             name: "OpenLANScannerCoreTests",
             dependencies: ["OpenLANScannerCore"],
             path: "Tests/OpenLANScannerCoreTests"
+        ),
+        // View-model tests. Always inject mock transports and in-memory stores: no live probes.
+        .testTarget(
+            name: "OpenLANScannerTests",
+            dependencies: ["OpenLANScanner", "OpenLANScannerCore"],
+            path: "Tests/OpenLANScannerTests"
         )
     ]
 )

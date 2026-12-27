@@ -31,14 +31,14 @@ Update `CHANGELOG.md` under `[Unreleased]` for user-visible work. Open a PR into
 
 ## 3. Update version and changelog
 
-1. Set `VERSION` (example `0.1.1`).
+1. Set `VERSION` (example `0.2.0`).
 2. Set `App/Info.plist` `CFBundleShortVersionString` to the same value (packaging overwrites from `VERSION` / env anyway).
 3. Move `[Unreleased]` notes into a new `CHANGELOG.md` section `## [X.Y.Z] - YYYY-MM-DD`.
 4. Commit on `main` (or merge the PR) **before** tagging.
 
 ## 4. Create a release tag and publish a download
 
-**Preferred:** workflows under `.github/workflows/` (`ci.yml`, `release.yml`). Templates mirrored in `Docs/github-workflows/`.
+**Preferred:** workflows under `.github/workflows/` (`ci.yml`, `release.yml`).
 
 ```bash
 # on main, clean tree, VERSION already bumped and pushed
@@ -47,7 +47,7 @@ git push origin main
 git push origin "v$(tr -d '[:space:]' < VERSION)"
 ```
 
-The `Release` workflow runs tests, builds ZIP + DMG, optionally signs/notarizes, **regenerates `SHA256SUMS.txt` after notarization/stapling**, verifies checksums, and publishes a **prerelease** for `0.x` tags. Release notes distinguish ad-hoc, Developer ID signed, and notarized. Skipped notarization is never described as successful. Signing keychains are deleted in an `if: always()` cleanup step.
+The `Release` workflow runs tests, builds ZIP + DMG, optionally signs/notarizes, **regenerates `SHA256SUMS.txt` after notarization/stapling**, verifies checksums, and creates a **draft prerelease**. Review it on GitHub, then publish it by hand. Release notes distinguish ad-hoc, Developer ID signed, and notarized. Skipped notarization is never described as successful. Signing keychains are deleted in an `if: always()` cleanup step.
 
 **Local package without pushing:**
 
@@ -85,8 +85,8 @@ Local signed build:
 
 ```bash
 export SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-./Scripts/build-app.sh
-# then notarytool submit + stapler as documented in Docs/DISTRIBUTION.md
+./Scripts/release-preflight.sh
+# Then notarize, staple, and verify as described in Docs/DISTRIBUTION.md
 ```
 
 ## 6. Troubleshoot a failed release
@@ -95,10 +95,10 @@ export SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 |---|---|
 | Tag rejected by workflow | `VERSION` file must equal tag without `v` |
 | SwiftPM / index errors | Use `BUILD_PATH=/tmp/open-lan-scanner-build` |
-| Missing icon in app | `Resources/Icon/AppIcon.icns` + `CFBundleIconFile=AppIcon` |
+| Missing icon in app | `AppIcon.appiconset` in `Resources/Assets.xcassets` + `CFBundleIconName=AppIcon` |
 | Empty release assets | Ensure `package-release.sh` created `dist/OpenLANScanner-*.{zip,dmg}` |
 | Notarization failure | Confirm Developer ID + notary secrets; inspect `notarytool` log |
-| Gatekeeper blocks download | Expected for ad-hoc builds — right-click → Open |
+| Gatekeeper blocks download | Expected for ad-hoc builds. Use System Settings → Privacy & Security → Open Anyway |
 
 Re-run the failed workflow from the Actions UI after fixing secrets or pushing a fix tag only when appropriate (prefer a new patch version over reusing a bad tag).
 

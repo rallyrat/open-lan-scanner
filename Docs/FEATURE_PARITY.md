@@ -6,16 +6,17 @@ Legend: **Done** · **Partial** · **Unsupported** · **N/A (macOS)**
 
 | Capability | Status | Notes |
 |---|---|---|
+| IPv6 scanning | Unsupported | Explained in the app; dual-stack devices are listed by IPv4 address |
 | Enter IP range / scan / stop | Done | CIDR, single IP, `a-b` ranges; oversized ranges rejected before allocation |
 | Suggest current subnet | Done | From selected interface; does not overwrite a manually edited target |
 | Class-C helper | Done | `/24` snap from current start address |
-| Live results table | Done | AppKit `NSTableView`; multi-select; selection/scroll preserved |
+| Live results table | Done | AppKit `NSTableView`; multi-select; selection/scroll preserved; column chooser |
 | Columns: status, IP, name, MAC, vendor, latency, services | Done | Custom name falls back to hostname; widths/order/sort persisted |
 | Numeric IP / latency sort | Done | Header ascending/descending |
 | Progress / elapsed / cancel | Done | Cancels in-flight transports; generation-token prevents stale updates |
 | Favorites with custom names/notes | Done | Local JSON; validated/deduplicated imports |
-| Text search filter | Done | |
-| Online-only / favorites filters | Done | Distinct empty states when filters match nothing |
+| Text search filter | Done | Name, IP, vendor, service, and MAC in common formats |
+| Responded-only / favorites filters | Done | Active filters always shown; one Clear Filters action |
 | Export CSV / JSON | Done | All, filtered, or selected rows |
 | Import/export favorites | Done | JSON with actionable errors |
 | MAC from local neighbors | Partial | Refreshed after probe; neighbor cache alone ≠ currently online |
@@ -25,14 +26,14 @@ Legend: **Done** · **Partial** · **Unsupported** · **N/A (macOS)**
 | ICMP discovery | Partial | Best-effort unprivileged echo; failures ≠ offline |
 | Shared folders browse | Done | Opens `smb://` in Finder |
 | HTTP / HTTPS open | Done | Default browser |
-| FTP open | Done | `ftp://` via browser/handler |
+| FTP open | Unsupported | Not offered |
 | SSH | Done | Opens Terminal (or configured app) with `ssh user@host` |
-| Telnet | Partial | Opens Terminal with `telnet` if present |
+| Telnet | Unsupported | Not offered; macOS has no Telnet client |
 | Ping / traceroute tools | Done | Opens Terminal with `/sbin/ping` or `traceroute` |
 | VNC / Screen Sharing | Done | `vnc://` URL |
 | RDP | Partial | Launches Microsoft Remote Desktop / `rdp://` if installed; else instructions |
 | Wake-on-LAN | Done | Magic packet when MAC known; success/failure feedback |
-| Scan history / compare | Done | Local snapshots; conservative matching; no cloud |
+| Scan history / compare | Done | Local snapshots; shows time and range; absence reported only for addresses both scans checked; no cloud |
 | Remote shutdown / abort | Unsupported | Windows-oriented; see Architecture notes |
 | Radmin | Unsupported | Proprietary Windows remote control |
 | NetBIOS name | Unsupported | No fragile Windows name-service dependency in v1 |

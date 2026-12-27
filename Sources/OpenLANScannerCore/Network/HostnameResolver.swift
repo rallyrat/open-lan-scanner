@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 public protocol HostnameResolving: Sendable {
     func reverseDNS(for ip: IPv4Address) async -> String?
@@ -10,14 +9,9 @@ public struct SystemHostnameResolver: HostnameResolving {
     /// Hard cap on concurrent blocking `getnameinfo` calls (thread/work items).
     public static let maxConcurrentLookups = 8
     private static let gate = DispatchSemaphore(value: maxConcurrentLookups)
-    private static let inflight = OSAllocatedUnfairLock(initialState: 0)
 
     public init(timeoutMs: Int = 2_000) {
         self.timeoutMs = max(50, timeoutMs)
-    }
-
-    public static func currentInflightLookups() -> Int {
-        inflight.withLock { $0 }
     }
 
     public func reverseDNS(for ip: IPv4Address) async -> String? {
@@ -30,11 +24,7 @@ public struct SystemHostnameResolver: HostnameResolving {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 gate.wait()
-                inflight.withLock { $0 += 1 }
-                defer {
-                    inflight.withLock { $0 = max(0, $0 - 1) }
-                    gate.signal()
-                }
+                defer { gate.signal() }
 
                 var addr = sockaddr_in()
                 addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -57,8 +47,8 @@ public struct SystemHostnameResolver: HostnameResolving {
                 }
 
                 if result == 0 {
-                    let name = String(cString: hostBuffer)
-                    continuation.resume(returning: name.isEmpty ? nil : name)
+                    let name = HostNaming.cleaned(String(cString: hostBuffer))
+                    continuation.resume(returning: name)
                 } else {
                     continuation.resume(returning: nil)
                 }

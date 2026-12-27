@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Planned as 0.2.0.
+
+### Added
+
+- Results bar showing how many devices are visible and which filters are active, with Clear Filters (⇧⌘K)
+- MAC search in colon, hyphen, Cisco dotted, and plain formats
+- Column chooser (View > Columns or right-click the header) with Restore Default Columns
+- Device menu, and shortcuts for scanning, filtering, copying, favorites, and the inspector
+- "All Interfaces" scanning, and more Bonjour service types for device names
+- Short help beside the range and results
+- Release scripts for preflight checks, notarization, and verification
+- Designed disk image with a drag-to-install layout
+- Favorites import accepts plain addresses such as `"203.0.113.7"`
+
+### Changed
+
+- New app icon, with separate artwork for small sizes
+- The menu bar and About window show "Open LAN Scanner" with its spaces, and About names the license
+- Redesigned main window: scan controls on one row, result controls below, down to 800 × 480
+- Inspector puts suggested actions first; favorites are edited in a sheet with Save and Cancel
+- Settings are grouped into General, Data, and Advanced, and apply immediately
+- Devices that did not answer are labeled "No response", never "offline"
+- Comparing scans reports a missing response only for addresses both scans checked, and flags uncertain matches
+- Stopped scans are no longer saved to history
+- The accent color is teal throughout the app
+- Column widths saved by earlier versions are reset once; column visibility is kept
+
+### Removed
+
+- Unused FTP and Telnet code. The app never offered these actions, although the documentation listed them
+- Extra copies of the vendor sample inside the app
+
+### Fixed
+
+- Devices that advertise both IPv4 and IPv6 no longer lose their Bonjour name
+- All browsed Bonjour service types are declared, so macOS no longer has a reason to block the newer ones
+- IPv6 input, IPv6 searches, and IPv6-only networks are explained instead of being reported as invalid or disconnected
+- Searching for ordinary words no longer matches unrelated MAC addresses
+- An invalid range is explained beside the field from every way of starting a scan
+- Clear Filters clears search, Responded Only, and Favorites Only
+- The inspector no longer shows a device hidden by a filter
+- Right-clicking a selected row keeps a multiple selection
+- Cut, Paste, and Select All are back in the Edit menu
+- A favorites or history file that cannot be read is copied aside instead of being overwritten
+- Demo mode no longer reads or changes real settings, favorites, or history
+- Developer ID builds include the Apple Events entitlement that SSH and Ping need
+
 ## [0.1.2] - 2026-11-02
 
 ### Fixed

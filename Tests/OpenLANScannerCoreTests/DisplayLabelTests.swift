@@ -21,13 +21,17 @@ final class DisplayLabelTests: XCTestCase {
     func testReachabilityLabelsStayUserFacing() {
         XCTAssertEqual(HostReachability.online.displayLabel, "Responded")
         XCTAssertEqual(HostReachability.unknown.displayLabel, "No response")
+        XCTAssertEqual(HostReachability.offline.displayLabel, "No response")
     }
 
-    func testPersistedColumnWidthsRejectAutoresizeInflation() {
-        XCTAssertEqual(TableColumnWidthPolicy.resolved(saved: 708, defaultWidth: 150), 150)
-        XCTAssertEqual(TableColumnWidthPolicy.resolved(saved: 180, defaultWidth: 150), 180)
-        XCTAssertEqual(TableColumnWidthPolicy.resolved(saved: 0, defaultWidth: 150), 150)
-        XCTAssertFalse(TableColumnWidthPolicy.shouldPersist(708))
-        XCTAssertTrue(TableColumnWidthPolicy.shouldPersist(180))
+    func testDisplayNamePrefersFriendlyHostnameOverIP() {
+        let host = HostRecord(
+            ip: IPv4Address(string: "203.0.113.9")!,
+            status: .online,
+            hostname: "studio-mac.local."
+        )
+        XCTAssertEqual(host.displayName, "studio-mac")
+        XCTAssertNil(HostNaming.cleaned("203.0.113.9"))
+        XCTAssertEqual(HostNaming.friendlyDisplayName("printer.local"), "printer")
     }
 }

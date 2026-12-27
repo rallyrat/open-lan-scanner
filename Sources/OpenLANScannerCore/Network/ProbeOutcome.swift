@@ -21,45 +21,7 @@ public struct ProbeOutcome: Sendable, Equatable {
         self.detail = detail
     }
 
-    public var indicatesLiveHost: Bool {
-        switch kind {
-        case .open, .refused:
-            return true
-        case .timeout, .localNetworkDenied, .cancelled, .error:
-            return false
-        }
-    }
-
-    public var isOpenService: Bool { kind == .open }
     public var localNetworkDenied: Bool { kind == .localNetworkDenied }
-}
-
-/// Back-compat shim used by older call sites/tests during migration.
-public struct ProbeResult: Sendable, Equatable {
-    public var isOpen: Bool
-    public var latencyMs: Double?
-    public var localNetworkDenied: Bool
-    public var outcome: ProbeOutcome
-
-    public init(isOpen: Bool, latencyMs: Double? = nil, localNetworkDenied: Bool = false) {
-        self.isOpen = isOpen
-        self.latencyMs = latencyMs
-        self.localNetworkDenied = localNetworkDenied
-        if localNetworkDenied {
-            self.outcome = ProbeOutcome(kind: .localNetworkDenied)
-        } else if isOpen {
-            self.outcome = ProbeOutcome(kind: .open, latencyMs: latencyMs)
-        } else {
-            self.outcome = ProbeOutcome(kind: .timeout, latencyMs: latencyMs)
-        }
-    }
-
-    public init(outcome: ProbeOutcome) {
-        self.outcome = outcome
-        self.isOpen = outcome.isOpenService
-        self.latencyMs = outcome.latencyMs
-        self.localNetworkDenied = outcome.localNetworkDenied
-    }
 }
 
 public struct DiscoveryEvidence: Hashable, Sendable, Codable, Equatable {

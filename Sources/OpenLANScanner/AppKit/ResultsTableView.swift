@@ -3,430 +3,459 @@ import OpenLANScannerCore
 import SwiftUI
 
 struct ResultsTableView: NSViewRepresentable {
+    typealias Column = ResultsTableLayout.Column
+
+    /// Filtered rows. Sorting happens here.
     var hosts: [HostRecord]
-    @Binding var selection: String?
-    @Binding var selectedIDs: Set<String>
-    var sortColumn: String
-    var sortAscending: Bool
-    var compactDensity: Bool
-    var showMACColumn: Bool
-    var showVendorColumn: Bool
-    var onSortChange: ((String, Bool) -> Void)?
-    var onDoubleClick: ((HostRecord) -> Void)?
-    var onContextAction: ((HostRecord, ResultsTableContextAction) -> Void)?
+    var model: ScanSessionViewModel
 
-    enum ResultsTableContextAction {
-        case favorite, copyIP, copyRows, smb, http, https, ssh, vnc, rdp, wol, ping
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeNSView(context: Context) -> NSScrollView {
+        let coordinator = context.coordinator
+        let table = ResultsNSTableView()
+        table.delegate = coordinator
+        table.dataSource = coordinator
+        table.allowsMultipleSelection = true
+        table.allowsColumnResizing = true
+        table.allowsColumnReordering = true
+        table.usesAlternatingRowBackgroundColors = true
+        // Widths come from ResultsTableLayout, which knows which columns should absorb space.
+        table.columnAutoresizingStyle = .noColumnAutoresizing
+        table.style = .inset
+        table.target = coordinator
+        table.doubleAction = #selector(Coordinator.doubleClicked(_:))
+        table.onCopy = { [weak model] in model?.copySelectedRows() }
+        table.setAccessibilityLabel("Scan results")
+
+        let header = ResultsHeaderView()
+        header.onResizeEnded = { [weak coordinator] in coordinator?.fitColumns() }
+        table.headerView = header
+
+        for column in model.tableLayout.order { table.addTableColumn(Coordinator.makeColumn(column)) }
+
+        let rowMenu = NSMenu(title: "Device")
+        rowMenu.delegate = coordinator
+        table.menu = rowMenu
+        let headerMenu = NSMenu(title: "Columns")
+        headerMenu.delegate = coordinator
+        header.menu = headerMenu
+
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
-
-        let table = NSTableView()
-        table.delegate = context.coordinator
-        table.dataSource = context.coordinator
-        table.allowsMultipleSelection = true
-        table.allowsColumnResizing = true
-        table.allowsColumnReordering = true
-        table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = compactDensity ? OLSTheme.tableRowHeightCompact : OLSTheme.tableRowHeight
-        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
-        table.target = context.coordinator
-        table.doubleAction = #selector(Coordinator.doubleClicked(_:))
-        table.menu = context.coordinator.makeMenu()
-        table.style = .inset
-        table.headerView = NSTableHeaderView()
-
-        for column in Coordinator.makeColumns() {
-            table.addTableColumn(column)
-        }
-        context.coordinator.applyColumnVisibility(on: table)
-        context.coordinator.applySortIndicators(on: table)
-        context.coordinator.applyDensity(on: table)
-
         scroll.documentView = table
-        context.coordinator.tableView = table
-        // Defer fit until the scroll view has a real width (SwiftUI first layout).
-        DispatchQueue.main.async {
-            table.sizeLastColumnToFit()
-        }
+        coordinator.attach(table: table, scroll: scroll)
         return scroll
     }
 
-    func updateNSView(_ nsView: NSScrollView, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.parent = self
-        let previousScroll = (nsView.documentView as? NSTableView).map {
-            $0.enclosingScrollView?.contentView.bounds.origin.y ?? 0
-        } ?? 0
-
-        let sortUnchanged = coordinator.lastSortColumn == sortColumn
-            && coordinator.lastSortAscending == sortAscending
-        let dataUnchanged = sortUnchanged && coordinator.hosts == hosts
-
-        if !dataUnchanged {
-            let sorted = Self.sorted(hosts, column: sortColumn, ascending: sortAscending)
-            let oldIDs = coordinator.hosts.map(\.id)
-            let newIDs = sorted.map(\.id)
-            coordinator.hosts = sorted
-            coordinator.lastSortColumn = sortColumn
-            coordinator.lastSortAscending = sortAscending
-            coordinator.applySortIndicators(on: coordinator.tableView)
-
-            if let table = coordinator.tableView {
-                if oldIDs != newIDs {
-                    table.reloadData()
-                } else {
-                    let visibleRange = table.rows(in: table.visibleRect)
-                    let cols = IndexSet(integersIn: 0..<table.numberOfColumns)
-                    if visibleRange.length > 0 {
-                        let rows = IndexSet(integersIn: visibleRange.location..<(visibleRange.location + visibleRange.length))
-                        table.reloadData(forRowIndexes: rows, columnIndexes: cols)
-                    } else {
-                        table.reloadData()
-                    }
-                }
-            }
-        } else {
-            coordinator.applySortIndicators(on: coordinator.tableView)
-        }
-
-        if let table = coordinator.tableView {
-            let densityChanged = coordinator.lastCompactDensity != compactDensity
-            let visibilityChanged = coordinator.lastShowMAC != showMACColumn
-                || coordinator.lastShowVendor != showVendorColumn
-            coordinator.applyDensity(on: table)
-            coordinator.applyColumnVisibility(on: table)
-            coordinator.lastCompactDensity = compactDensity
-            coordinator.lastShowMAC = showMACColumn
-            coordinator.lastShowVendor = showVendorColumn
-            if densityChanged || visibilityChanged {
-                table.sizeLastColumnToFit()
-            }
-
-            // Keep table highlight aligned with inspector primary selection.
-            // When the model reports a single primary selection, highlight only that row
-            // so multi-select leftovers cannot disagree with the inspector.
-            let rows = coordinator.hosts
-            var indexes = IndexSet()
-            if let selection, selectedIDs.count <= 1 || selectedIDs == [selection] {
-                if let row = rows.firstIndex(where: { $0.id == selection }) {
-                    indexes.insert(row)
-                }
-            } else {
-                for id in selectedIDs {
-                    if let row = rows.firstIndex(where: { $0.id == id }) {
-                        indexes.insert(row)
-                    }
-                }
-                if indexes.isEmpty, let selection,
-                   let row = rows.firstIndex(where: { $0.id == selection }) {
-                    indexes.insert(row)
-                }
-            }
-            if table.selectedRowIndexes != indexes {
-                coordinator.isApplyingProgrammaticSelection = true
-                table.selectRowIndexes(indexes, byExtendingSelection: false)
-                coordinator.isApplyingProgrammaticSelection = false
-            }
-            if let clip = table.enclosingScrollView?.contentView {
-                clip.scroll(to: NSPoint(x: 0, y: previousScroll))
-                table.enclosingScrollView?.reflectScrolledClipView(clip)
-            }
-            if let selection, let row = rows.firstIndex(where: { $0.id == selection }) {
-                table.scrollRowToVisible(row)
-            }
-        }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.update(
+            hosts: hosts,
+            sortColumn: Column(rawValue: model.sortColumn) ?? .hostname,
+            ascending: model.sortAscending,
+            layout: model.tableLayout,
+            compact: model.compactTableDensity,
+            primary: model.selectedHostID,
+            selected: model.selectedHostIDs
+        )
     }
 
-    static func sorted(_ hosts: [HostRecord], column: String, ascending: Bool) -> [HostRecord] {
-        hosts.sorted { lhs, rhs in
-            let result: ComparisonResult
+    static func sorted(_ hosts: [HostRecord], column: Column, ascending: Bool) -> [HostRecord] {
+        func order(_ lhs: HostRecord, _ rhs: HostRecord) -> ComparisonResult {
+            func compare<T: Comparable>(_ a: T, _ b: T) -> ComparisonResult {
+                a < b ? .orderedAscending : a > b ? .orderedDescending : .orderedSame
+            }
             switch column {
-            case "status":
-                result = lhs.status.rawValue.compare(rhs.status.rawValue)
-            case "ip":
-                result = lhs.ip.rawValue < rhs.ip.rawValue ? .orderedAscending
-                    : lhs.ip.rawValue > rhs.ip.rawValue ? .orderedDescending : .orderedSame
-            case "hostname":
-                result = lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
-            case "mac":
-                result = (lhs.macAddress ?? "").compare(rhs.macAddress ?? "")
-            case "vendor":
-                result = (lhs.vendor ?? "").localizedCaseInsensitiveCompare(rhs.vendor ?? "")
-            case "latency":
-                let l = lhs.responseTimeMs ?? Double.greatestFiniteMagnitude
-                let r = rhs.responseTimeMs ?? Double.greatestFiniteMagnitude
-                result = l < r ? .orderedAscending : l > r ? .orderedDescending : .orderedSame
-            case "services":
-                result = lhs.services.map(\.name).joined().compare(rhs.services.map(\.name).joined())
-            default:
-                result = .orderedSame
+            case .status: return compare(lhs.status.displayLabel, rhs.status.displayLabel)
+            case .ip: return compare(lhs.ip, rhs.ip)
+            case .hostname: return lhs.displayName.localizedStandardCompare(rhs.displayName)
+            case .mac: return compare(lhs.macAddress ?? "", rhs.macAddress ?? "")
+            case .vendor: return (lhs.vendor ?? "").localizedCaseInsensitiveCompare(rhs.vendor ?? "")
+            case .latency:
+                return compare(lhs.responseTimeMs ?? .greatestFiniteMagnitude, rhs.responseTimeMs ?? .greatestFiniteMagnitude)
+            case .services:
+                return compare(lhs.services.map(\.name).joined(), rhs.services.map(\.name).joined())
             }
-            return ascending ? result == .orderedAscending : result == .orderedDescending
+        }
+        return hosts.sorted { lhs, rhs in
+            switch order(lhs, rhs) {
+            case .orderedAscending: return ascending
+            case .orderedDescending: return !ascending
+            case .orderedSame: return lhs.ip < rhs.ip
+            }
         }
     }
 
-    final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource {
-        var parent: ResultsTableView
-        var hosts: [HostRecord] = []
-        var lastSortColumn: String = ""
-        var lastSortAscending: Bool = true
-        var isApplyingProgrammaticSelection = false
-        var lastCompactDensity: Bool?
-        var lastShowMAC: Bool?
-        var lastShowVendor: Bool?
-        weak var tableView: NSTableView?
+    // MARK: - Coordinator
 
-        init(parent: ResultsTableView) {
-            self.parent = parent
-            self.hosts = parent.hosts
-            self.lastSortColumn = parent.sortColumn
-            self.lastSortAscending = parent.sortAscending
+    @MainActor
+    final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource, NSMenuDelegate {
+        private let model: ScanSessionViewModel
+        private var input: [HostRecord] = []
+        private(set) var rows: [HostRecord] = []
+        private var layout: ResultsTableLayout?
+        private var compact: Bool?
+        private var lastPrimary: String?
+        private var isApplying = false
+        private weak var table: ResultsNSTableView?
+
+        init(model: ScanSessionViewModel) {
+            self.model = model
         }
 
-        /// Default visible order prioritizes Name, IP, Status, Services, Response.
-        static func makeColumns() -> [NSTableColumn] {
-            let defaults = UserDefaults.standard
-            // Sum of primary defaults (~626) fits the default window beside a ~320pt inspector.
-            let specs: [(String, String, CGFloat)] = [
-                ("hostname", "Name", 140),
-                ("ip", "IP Address", 118),
-                ("status", "Status", 108),
-                ("services", "Services", 110),
-                ("latency", "Response", 150),
-                ("mac", "MAC Address", 120),
-                ("vendor", "Vendor", 140)
-            ]
-            return specs.map { id, title, width in
-                let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
-                column.title = title
-                let key = "ols.column.width.\(id)"
-                column.width = CGFloat(
-                    TableColumnWidthPolicy.resolved(
-                        saved: defaults.double(forKey: key),
-                        defaultWidth: Double(width)
-                    )
-                )
-                column.minWidth = CGFloat(TableColumnWidthPolicy.minimum)
-                column.maxWidth = 420
-                column.resizingMask = [.userResizingMask, .autoresizingMask]
-                return column
-            }
+        static func makeColumn(_ column: Column) -> NSTableColumn {
+            let result = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.rawValue))
+            result.title = column.title
+            result.minWidth = column.minimumWidth
+            result.maxWidth = ResultsTableLayout.maximumWidth
+            result.resizingMask = .userResizingMask
+            result.headerCell.alignment = column == .latency ? .right : .left
+            result.sortDescriptorPrototype = NSSortDescriptor(key: column.rawValue, ascending: true)
+            return result
         }
 
-        func applyDensity(on table: NSTableView) {
-            let compact = parent.compactDensity
-            table.rowHeight = compact ? OLSTheme.tableRowHeightCompact : OLSTheme.tableRowHeight
+        func attach(table: ResultsNSTableView, scroll: NSScrollView) {
+            self.table = table
+            scroll.contentView.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(clipViewResized(_:)),
+                name: NSView.frameDidChangeNotification, object: scroll.contentView
+            )
         }
 
-        func applyColumnVisibility(on table: NSTableView) {
-            for column in table.tableColumns {
-                switch column.identifier.rawValue {
-                case "mac":
-                    column.isHidden = !parent.showMACColumn
-                case "vendor":
-                    column.isHidden = !parent.showVendorColumn
-                default:
-                    column.isHidden = false
-                }
-            }
-        }
+        @objc private func clipViewResized(_ notification: Notification) { fitColumns() }
 
-        func applySortIndicators(on table: NSTableView?) {
+        func update(
+            hosts: [HostRecord], sortColumn: Column, ascending: Bool, layout newLayout: ResultsTableLayout,
+            compact newCompact: Bool, primary: String?, selected: Set<String>
+        ) {
             guard let table else { return }
-            for column in table.tableColumns {
-                if column.identifier.rawValue == parent.sortColumn {
-                    table.highlightedTableColumn = column
-                    column.sortDescriptorPrototype = NSSortDescriptor(
-                        key: column.identifier.rawValue,
-                        ascending: parent.sortAscending
-                    )
+            isApplying = true
+            defer { isApplying = false }
+
+            let descriptor = NSSortDescriptor(key: sortColumn.rawValue, ascending: ascending)
+            let sortChanged = table.sortDescriptors.first != descriptor
+            if sortChanged { table.sortDescriptors = [descriptor] }
+
+            if compact != newCompact {
+                compact = newCompact
+                table.rowHeight = newCompact ? OLSTheme.tableRowHeightCompact : OLSTheme.tableRowHeight
+                table.reloadData()
+            }
+            if layout != newLayout {
+                layout = newLayout
+                apply(newLayout, to: table)
+            }
+            if sortChanged || input != hosts {
+                let oldIDs = rows.map(\.id)
+                input = hosts
+                rows = ResultsTableView.sorted(hosts, column: sortColumn, ascending: ascending)
+                if oldIDs == rows.map(\.id) {
+                    // Same rows: refresh visible cells in place so scrolling stays smooth mid-scan.
+                    let range = table.rows(in: table.visibleRect)
+                    if let visible = Range(range) {
+                        table.reloadData(
+                            forRowIndexes: IndexSet(integersIn: visible),
+                            columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns)
+                        )
+                    }
+                } else {
+                    table.reloadData()
                 }
             }
+
+            let ids = selected.isEmpty ? Set([primary].compactMap { $0 }) : selected
+            let indexes = IndexSet(rows.indices.filter { ids.contains(rows[$0].id) })
+            if table.selectedRowIndexes != indexes {
+                table.selectRowIndexes(indexes, byExtendingSelection: false)
+            }
+            // Reveal a newly chosen device, but never pull the table back while someone scrolls.
+            if primary != lastPrimary {
+                lastPrimary = primary
+                if let row = rows.firstIndex(where: { $0.id == primary }) { table.scrollRowToVisible(row) }
+            }
         }
 
-        func numberOfRows(in tableView: NSTableView) -> Int { hosts.count }
+        // MARK: Layout
 
-        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-            guard row < hosts.count, let tableColumn else { return nil }
-            let host = hosts[row]
-            let id = tableColumn.identifier.rawValue
-            let text = value(for: host, column: id)
-            let cellID = NSUserInterfaceItemIdentifier("cell-\(id)")
-            let fontSize = parent.compactDensity ? OLSTheme.tableFontSizeCompact : OLSTheme.tableFontSize
-
-            if id == "status" {
-                return statusCell(tableView: tableView, cellID: cellID, host: host, fontSize: fontSize)
+        private func apply(_ layout: ResultsTableLayout, to table: NSTableView) {
+            for (target, column) in layout.order.enumerated() {
+                let current = table.column(withIdentifier: NSUserInterfaceItemIdentifier(column.rawValue))
+                guard current >= 0 else { continue }
+                if current != target { table.moveColumn(current, toColumn: target) }
+                table.tableColumns[target].isHidden = !layout.isVisible(column)
             }
-
-            let label: NSTextField
-            if let reused = tableView.makeView(withIdentifier: cellID, owner: self) as? NSTextField {
-                label = reused
-            } else {
-                label = NSTextField(labelWithString: "")
-                label.identifier = cellID
-                label.lineBreakMode = .byTruncatingTail
-            }
-            let mono = id == "ip" || id == "mac" || id == "latency"
-            label.font = mono
-                ? NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
-                : NSFont.systemFont(ofSize: fontSize)
-            label.stringValue = text
-            let tip = (id == "latency") ? host.responseSummary : text
-            label.toolTip = (tip == "—" || tip == "Unavailable") ? nil : tip
-            label.textColor = .labelColor
-            label.alignment = (id == "latency") ? .right : .left
-            label.setAccessibilityLabel("\(tableColumn.title): \(tip)")
-            return label
+            fitColumns()
         }
 
-        private func statusCell(tableView: NSTableView, cellID: NSUserInterfaceItemIdentifier, host: HostRecord, fontSize: CGFloat) -> NSView {
-            let stack: NSStackView
-            if let reused = tableView.makeView(withIdentifier: cellID, owner: self) as? NSStackView {
-                stack = reused
-            } else {
-                let image = NSImageView()
-                image.identifier = NSUserInterfaceItemIdentifier("status-icon")
-                image.imageScaling = .scaleProportionallyDown
-                let label = NSTextField(labelWithString: "")
-                label.identifier = NSUserInterfaceItemIdentifier("status-label")
-                label.lineBreakMode = .byTruncatingTail
-                stack = NSStackView(views: [image, label])
-                stack.orientation = .horizontal
-                stack.alignment = .centerY
-                stack.spacing = 4
-                stack.identifier = cellID
+        func fitColumns() {
+            guard let table, let layout, let clip = table.enclosingScrollView?.contentView, clip.bounds.width > 0,
+                  (table.headerView?.resizedColumn ?? -1) < 0
+            else { return }
+            let visible = table.tableColumns.indices.filter { !table.tableColumns[$0].isHidden }
+            guard let first = visible.first, let last = visible.last else { return }
+            let wasApplying = isApplying
+            isApplying = true
+            defer { isApplying = wasApplying }
+
+            // Insets and spacing that the table style adds around the columns themselves.
+            let columnTotal = visible.reduce(0) { $0 + table.tableColumns[$1].width }
+            let chrome = table.rect(ofColumn: last).maxX + table.rect(ofColumn: first).minX - columnTotal
+            let widths = layout.fittedWidths(available: clip.bounds.width - chrome)
+            for index in visible {
+                let column = table.tableColumns[index]
+                guard let id = Column(rawValue: column.identifier.rawValue), let width = widths[id],
+                      column.width != width else { continue }
+                column.width = width
             }
-            let image = stack.views.compactMap { $0 as? NSImageView }.first
-            let label = stack.views.compactMap { $0 as? NSTextField }.first
-            let symbol = host.status == .online ? "checkmark.circle.fill" : "questionmark.circle"
-            let config = NSImage.SymbolConfiguration(pointSize: fontSize, weight: .regular)
-            image?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: host.status.displayLabel)?
-                .withSymbolConfiguration(config)
-            image?.contentTintColor = host.status == .online
-                ? OLSTheme.statusRespondedNSColor
-                : OLSTheme.statusNoResponseNSColor
-            label?.font = NSFont.systemFont(ofSize: fontSize)
-            label?.stringValue = host.status.displayLabel + (host.isFavorite ? " ★" : "")
-            label?.textColor = host.status == .online
-                ? OLSTheme.statusRespondedNSColor
-                : OLSTheme.statusNoResponseNSColor
-            stack.toolTip = host.status.displayLabel
-            stack.setAccessibilityLabel("Status: \(host.status.displayLabel)")
-            return stack
         }
 
         func tableViewColumnDidResize(_ notification: Notification) {
-            guard let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn else { return }
-            // Skip autoresize fill widths so the next launch keeps practical defaults.
-            guard TableColumnWidthPolicy.shouldPersist(Double(column.width)) else { return }
-            UserDefaults.standard.set(Double(column.width), forKey: "ols.column.width.\(column.identifier.rawValue)")
+            guard !isApplying, let table, (table.headerView?.resizedColumn ?? -1) >= 0,
+                  let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
+                  let id = Column(rawValue: column.identifier.rawValue)
+            else { return }
+            layout?.setUserWidth(column.width, for: id)
+            if let layout { model.tableLayout = layout }
         }
 
-        func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
-            let id = tableColumn.identifier.rawValue
-            if parent.sortColumn == id {
-                parent.onSortChange?(id, !parent.sortAscending)
-            } else {
-                parent.onSortChange?(id, true)
-            }
+        func tableViewColumnDidMove(_ notification: Notification) {
+            guard !isApplying, let table else { return }
+            layout?.setOrder(table.tableColumns.compactMap { Column(rawValue: $0.identifier.rawValue) })
+            if let layout { model.tableLayout = layout }
+        }
+
+        // MARK: Rows and selection
+
+        func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+        func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+            guard !isApplying, let descriptor = tableView.sortDescriptors.first, let key = descriptor.key else { return }
+            model.sortColumn = key
+            model.sortAscending = descriptor.ascending
+        }
+
+        func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? {
+            tableColumn?.identifier.rawValue == Column.hostname.rawValue && rows.indices.contains(row)
+                ? rows[row].displayName : nil
         }
 
         func tableViewSelectionDidChange(_ notification: Notification) {
-            guard let tableView, !isApplyingProgrammaticSelection else { return }
-            var ids = Set<String>()
-            for row in tableView.selectedRowIndexes {
-                if row >= 0, row < hosts.count {
-                    ids.insert(hosts[row].id)
-                }
-            }
-            parent.selectedIDs = ids
-            // Inspector follows the anchor selection (selectedRow), not an arbitrary set element.
-            if let row = Optional(tableView.selectedRow), row >= 0, row < hosts.count {
-                parent.selection = hosts[row].id
-            } else {
-                parent.selection = ids.sorted().first
-            }
+            guard let table, !isApplying else { return }
+            model.selectedHostIDs = Set(table.selectedRowIndexes.filter(rows.indices.contains).map { rows[$0].id })
+            let primary = rows.indices.contains(table.selectedRow) ? rows[table.selectedRow].id : nil
+            lastPrimary = primary
+            model.selectedHostID = primary
         }
 
         @objc func doubleClicked(_ sender: Any?) {
-            guard let tableView, tableView.clickedRow >= 0, tableView.clickedRow < hosts.count else { return }
-            parent.onDoubleClick?(hosts[tableView.clickedRow])
+            guard let table, rows.indices.contains(table.clickedRow) else { return }
+            model.openPreferred(rows[table.clickedRow])
         }
 
-        func makeMenu() -> NSMenu {
-            let menu = NSMenu(title: "Host")
-            let items: [(String, Selector)] = [
-                ("Toggle Favorite", #selector(ctxFavorite)),
-                ("Copy IP Address", #selector(ctxCopyIP)),
-                ("Copy Selected Rows", #selector(ctxCopyRows)),
-                ("Open SMB in Finder", #selector(ctxSMB)),
-                ("Open HTTP", #selector(ctxHTTP)),
-                ("Open HTTPS", #selector(ctxHTTPS)),
-                ("Open SSH…", #selector(ctxSSH)),
-                ("Screen Sharing (VNC)", #selector(ctxVNC)),
-                ("Remote Desktop (RDP)…", #selector(ctxRDP)),
-                ("Wake-on-LAN", #selector(ctxWOL)),
-                ("Ping in Terminal", #selector(ctxPing))
-            ]
-            for (title, sel) in items {
-                let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
-                item.target = self
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            guard rows.indices.contains(row), let tableColumn,
+                  let column = Column(rawValue: tableColumn.identifier.rawValue) else { return nil }
+            let cell = tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? ResultCellView
+                ?? ResultCellView(column: column)
+            cell.show(rows[row], compact: compact ?? false)
+            return cell
+        }
+
+        // MARK: Menus
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            menu.removeAllItems()
+            menu.autoenablesItems = false
+            if menu === table?.headerView?.menu { buildColumnMenu(menu) } else { buildRowMenu(menu) }
+        }
+
+        private func buildColumnMenu(_ menu: NSMenu) {
+            for column in Column.allCases {
+                let item = ClosureMenuItem(column.title) { [model] in
+                    model.tableLayout.setVisible(column, !model.tableLayout.isVisible(column))
+                }
+                item.state = model.tableLayout.isVisible(column) ? .on : .off
+                item.isEnabled = column.canHide
                 menu.addItem(item)
             }
-            return menu
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem("Restore Default Columns") { [model] in model.tableLayout = .standard })
         }
 
-        private func currentHost() -> HostRecord? {
-            guard let tableView else { return nil }
-            let row = tableView.clickedRow >= 0 ? tableView.clickedRow : tableView.selectedRow
-            guard row >= 0, row < hosts.count else { return nil }
-            return hosts[row]
-        }
+        private func buildRowMenu(_ menu: NSMenu) {
+            guard let table, rows.indices.contains(table.clickedRow) else { return }
+            let host = rows[table.clickedRow]
+            // Right-clicking inside a multiple selection acts on all of it, like Finder.
+            if !table.selectedRowIndexes.contains(table.clickedRow) {
+                table.selectRowIndexes(IndexSet(integer: table.clickedRow), byExtendingSelection: false)
+            }
+            let count = table.selectedRowIndexes.count
+            menu.addItem(ClosureMenuItem(count > 1 ? "Copy \(count) IP Addresses" : "Copy IP Address") { [model] in
+                model.copySelectedIPs()
+            })
+            menu.addItem(ClosureMenuItem(count > 1 ? "Copy \(count) Rows" : "Copy Row") { [model] in
+                model.copySelectedRows()
+            })
+            guard count == 1 else { return }
 
-        @objc func ctxFavorite() { if let h = currentHost() { parent.onContextAction?(h, .favorite) } }
-        @objc func ctxCopyIP() { if let h = currentHost() { parent.onContextAction?(h, .copyIP) } }
-        @objc func ctxCopyRows() { if let h = currentHost() { parent.onContextAction?(h, .copyRows) } }
-        @objc func ctxSMB() { if let h = currentHost() { parent.onContextAction?(h, .smb) } }
-        @objc func ctxHTTP() { if let h = currentHost() { parent.onContextAction?(h, .http) } }
-        @objc func ctxHTTPS() { if let h = currentHost() { parent.onContextAction?(h, .https) } }
-        @objc func ctxSSH() { if let h = currentHost() { parent.onContextAction?(h, .ssh) } }
-        @objc func ctxVNC() { if let h = currentHost() { parent.onContextAction?(h, .vnc) } }
-        @objc func ctxRDP() { if let h = currentHost() { parent.onContextAction?(h, .rdp) } }
-        @objc func ctxWOL() { if let h = currentHost() { parent.onContextAction?(h, .wol) } }
-        @objc func ctxPing() { if let h = currentHost() { parent.onContextAction?(h, .ping) } }
-
-        private func value(for host: HostRecord, column: String) -> String {
-            switch column {
-            case "status":
-                return host.status.displayLabel + (host.isFavorite ? " ★" : "")
-            case "ip": return host.ip.dotted
-            case "hostname": return host.displayName
-            case "mac": return host.macAddress ?? "—"
-            case "vendor": return host.vendor ?? "—"
-            case "latency":
-                // Compact cell text; full “ms · method” stays on the tooltip / inspector.
-                if let ms = host.responseTimeMs {
-                    return String(format: "%.0f ms", ms)
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(host.isFavorite ? "Remove from Favorites" : "Add to Favorites") { [model] in
+                model.toggleFavorite(host)
+            })
+            menu.addItem(ClosureMenuItem("Edit Name and Notes…") { [model] in model.favoriteBeingEdited = host })
+            for group in [DeviceCommand.connections, DeviceCommand.tools] {
+                menu.addItem(.separator())
+                for command in group {
+                    let item = ClosureMenuItem(command.title) { [model] in model.perform(command, on: host) }
+                    item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)
+                    item.isEnabled = command.isAvailable(for: host)
+                    menu.addItem(item)
                 }
-                return "—"
-            case "services":
-                return host.services.isEmpty ? "—" : host.services.map(\.name).joined(separator: ", ")
-            default: return "—"
             }
         }
     }
 }
 
-private extension CGFloat {
-    var nonZero: CGFloat? { self > 0 ? self : nil }
+// MARK: - AppKit pieces
+
+/// Stripes only real rows, and copies rows through the standard Edit > Copy command.
+final class ResultsNSTableView: NSTableView {
+    var onCopy: (() -> Void)?
+
+    override func drawBackground(inClipRect clipRect: NSRect) {
+        // Row views draw their own stripes. The default would continue them below the last row.
+        backgroundColor.setFill()
+        clipRect.fill()
+    }
+
+    @objc func copy(_ sender: Any?) { onCopy?() }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(copy(_:)) { return numberOfSelectedRows > 0 }
+        return super.validateUserInterfaceItem(item)
+    }
+}
+
+/// Reports when a column drag finishes so spare width can be redistributed once.
+private final class ResultsHeaderView: NSTableHeaderView {
+    var onResizeEnded: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event) // Returns when tracking ends.
+        onResizeEnded?()
+    }
+}
+
+private final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(_ title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    @objc private func run() { handler() }
+}
+
+/// One table cell: text, with a leading status symbol or a trailing favorite star.
+private final class ResultCellView: NSTableCellView {
+    private let column: ResultsTableLayout.Column
+    private let label = NSTextField(labelWithString: "")
+    private let icon = NSImageView()
+    private var normalColor: NSColor = .labelColor
+    private var iconColor: NSColor = .secondaryLabelColor
+
+    init(column: ResultsTableLayout.Column) {
+        self.column = column
+        super.init(frame: .zero)
+        identifier = NSUserInterfaceItemIdentifier(column.rawValue)
+        label.lineBreakMode = column == .mac || column == .ip ? .byTruncatingMiddle : .byTruncatingTail
+        label.alignment = column == .latency ? .right : .left
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        textField = label
+
+        let usesIcon = column == .status || column == .hostname
+        let views: [NSView] = column == .status ? [icon, label] : usesIcon ? [label, icon] : [label]
+        let stack = NSStackView(views: views)
+        stack.spacing = 5
+        stack.alignment = .centerY
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            // Right-aligned text fills the cell; other content hugs the leading edge.
+            column == .latency
+                ? stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+                : stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2)
+        ])
+        if column == .latency { label.setContentHuggingPriority(.init(1), for: .horizontal) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { applyColors() }
+    }
+
+    func show(_ host: HostRecord, compact: Bool) {
+        let size = compact ? OLSTheme.tableFontSizeCompact : OLSTheme.tableFontSize
+        let numeric = [.ip, .mac, .latency].contains(column)
+        label.font = numeric
+            ? .monospacedDigitSystemFont(ofSize: size, weight: .regular)
+            : .systemFont(ofSize: size, weight: column == .hostname ? .medium : .regular)
+
+        let value = text(for: host)
+        label.stringValue = value ?? "—"
+        toolTip = column == .latency ? (value == nil ? nil : host.responseSummary) : value
+        label.setAccessibilityLabel(value == nil ? "\(column.title) not available" : nil)
+        normalColor = value == nil ? .secondaryLabelColor : .labelColor
+
+        let symbols = NSImage.SymbolConfiguration(pointSize: size - 1, weight: .medium)
+        switch column {
+        case .status:
+            let responded = host.status == .online
+            normalColor = responded ? OLSTheme.statusRespondedNSColor : .secondaryLabelColor
+            iconColor = normalColor
+            icon.image = NSImage(systemSymbolName: OLSTheme.statusSymbol(host.status), accessibilityDescription: nil)?
+                .withSymbolConfiguration(symbols)
+            icon.setAccessibilityElement(false)
+        case .hostname:
+            iconColor = .secondaryLabelColor
+            icon.isHidden = !host.isFavorite
+            icon.image = NSImage(systemSymbolName: "star.fill", accessibilityDescription: "Favorite")?
+                .withSymbolConfiguration(symbols)
+        default:
+            break
+        }
+        applyColors()
+    }
+
+    private func applyColors() {
+        let emphasized = backgroundStyle == .emphasized
+        label.textColor = emphasized ? .alternateSelectedControlTextColor : normalColor
+        icon.contentTintColor = emphasized ? .alternateSelectedControlTextColor : iconColor
+    }
+
+    private func text(for host: HostRecord) -> String? {
+        switch column {
+        case .hostname: return host.displayName
+        case .ip: return host.ip.dotted
+        case .mac: return host.macAddress
+        case .status: return host.status.displayLabel
+        case .services: return host.services.isEmpty ? nil : host.services.map { $0.name.uppercased() }.joined(separator: ", ")
+        case .latency: return host.responseTimeMs.map { String(format: "%.0f ms", $0) }
+        case .vendor: return host.vendor
+        }
+    }
 }

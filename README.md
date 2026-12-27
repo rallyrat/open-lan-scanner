@@ -5,12 +5,12 @@ Native, open-source **macOS LAN scanner**. Scan local IPv4 ranges, review live h
 **Not affiliated with Advanced IP Scanner or Famatech.**
 
 <p align="center">
-  <img src="Resources/Icon/AppIcon-1024.png" alt="Open LAN Scanner icon" width="96" height="96">
+  <img src="Resources/Assets.xcassets/AppIcon.appiconset/icon-256.png" alt="Open LAN Scanner icon" width="96" height="96">
 </p>
 
 ![Main window with populated scan results and device inspector](Docs/assets/01-main-results.png)
 
-<p align="center"><em>Main window — interface → target → Scan, results table, and inspector. Demo data (RFC 5737 TEST-NET-3); no live network scan.</em></p>
+<p align="center"><em>Main window: choose what to scan, filter the results, and act on a device. Demo data (RFC 5737 TEST-NET-3); no live network scan.</em></p>
 
 | | |
 |---|---|
@@ -25,17 +25,19 @@ Native, open-source **macOS LAN scanner**. Scan local IPv4 ranges, review live h
 - Host discovery separate from service probes (TCP open/refuse, optional ICMP, best-effort Bonjour)
 - Bounded concurrent scanning with cancel, progress, live results, and progressive enrichment
 - Columns: status, IP (numeric sort), display name, MAC, vendor, probe latency, services — multi-select and copy
-- Filters: search, online-only, favorites; empty states with recovery actions
-- Actions: SMB, HTTP/HTTPS, SSH, VNC, RDP (if a client is installed), Wake-on-LAN, Ping, Traceroute
+- Filters: search by name, IP, MAC (any common format), vendor, or service; responded only; favorites only. Active filters are always shown, with one button to clear them
+- Column chooser with saved order, widths, and visibility
+- Actions: SMB, HTTP/HTTPS, SSH, Screen Sharing (VNC), RDP (if a client is installed), Wake-on-LAN, Ping, Traceroute
 - Favorites with notes; CSV/JSON export for all, filtered, or selected rows
-- Local scan history with conservative compare; OUI import to Application Support
+- Compare saved scans on this Mac: shows time and range, flags uncertain matches, and reports a missing response only for addresses both scans checked
+- OUI import to Application Support
 - Local preferences only — no telemetry or cloud backend
 
 ## Install (releases)
 
 1. Download the `.dmg` (preferred) or `.zip` from the [latest GitHub Release](https://github.com/rallyrat/open-lan-scanner/releases).
 2. Open the disk image and drag **Open LAN Scanner** into **Applications**.
-3. If macOS blocks launch on an **unsigned / ad-hoc** build: right-click the app → **Open** → **Open**. Do not disable Gatekeeper globally.
+3. If macOS blocks launch on an **unsigned / ad-hoc** build: try to open it once, then use **System Settings → Privacy & Security → Open Anyway** (on macOS 14, right-click the app → **Open**). Do not disable Gatekeeper globally.
 4. Verify checksums when provided:
 
 ```bash
@@ -45,9 +47,22 @@ shasum -a 256 -c SHA256SUMS.txt
 ## First scan
 
 1. Select a network interface (non-VPN preferred when listed).
-2. Confirm the suggested range or enter CIDR / `a.b.c.d-e`.
-3. Click **Scan**. Stop anytime with **Stop** or ⌘.
-4. Use the inspector or context menu for host actions.
+2. Confirm the suggested range or enter CIDR / `a.b.c.d-e`. Problems are explained under the field.
+3. Click **Scan** (⌘R). Stop at any time with **Stop** (⌘.).
+4. Use the inspector, the **Device** menu, or a right-click for actions.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| ⌘R / ⌘. | Scan / Stop |
+| ⌘L | Edit range |
+| ⌘F / ⇧⌘K | Find in results / Clear filters |
+| ⌘O | Open the selected device |
+| ⌘D | Add or edit a favorite |
+| ⇧⌘C | Copy IP addresses |
+| ⌥⌘I | Show or hide the inspector |
+| ⌘Y | Compare saved scans |
 
 ### Permissions
 
@@ -60,20 +75,21 @@ shasum -a 256 -c SHA256SUMS.txt
 
 - **macOS 14.0+**
 - Full **Xcode** app (not Command Line Tools alone) for local builds
-- Architecture: build produces **arm64**, **x86_64**, or **universal** depending on the host/`ARCHS`; release artifact names are derived from the binary via `lipo`
+- Architecture: build produces **arm64**, **x86_64**, or **universal** depending on the host; set `UNIVERSAL=1` for both. Release artifact names are derived from the binary via `lipo`
 
 ## Signing status
 
 | Build | Meaning |
 |---|---|
-| Ad-hoc / unsigned | Default local and CI without secrets. Gatekeeper warns; use right-click → Open. |
+| Ad-hoc / unsigned | Default local and CI without secrets. Gatekeeper blocks the first launch; see [Install](#install-releases). |
 | Developer ID signed | Requires `MACOS_CERTIFICATE_*` secrets. Still not Gatekeeper-trusted until notarized. |
-| Notarized | Requires Apple ID notarization secrets. Release notes never claim notarization when it was skipped. |
+| Notarized | Requires a Developer ID certificate and notarization credentials. The app and DMG are both stapled. Release notes never claim notarization when it was skipped. |
 
 Ordinary `swift build` / `./Scripts/build-app.sh` never requires Apple credentials.
 
 ## Limitations
 
+- **IPv4 only.** An IPv6 network is too large to scan address by address, so IPv6 ranges are refused with an explanation. A device that offers both is listed by its IPv4 address; one that offers only IPv6 is not listed.
 - A failed probe does **not** prove a host is offline (“No response” / “Not observed”).
 - Neighbor-cache MACs alone are not treated as proof a device is currently online.
 - Interface binding uses supported Network.framework constraints; some routes cannot be forced — the UI explains this.
@@ -116,7 +132,7 @@ CREATE_DMG=1 ./Scripts/package-release.sh
 
 ## OUI vendor data
 
-A small verified sample OUI table is bundled (compact CSV). Import a larger IEEE MA-L / assignment CSV from **Preferences → Vendor database**, or:
+A small verified sample OUI table is bundled (compact CSV). Import a larger IEEE MA-L / assignment CSV from **Settings → Data → Vendor database**, or:
 
 ```bash
 ./Scripts/download-oui.sh
@@ -130,7 +146,7 @@ Captured from the real app UI with `--demo-ui` (fictional TEST-NET-3 hosts). The
 
 ![Selected host inspector with remote actions](Docs/assets/02-inspector-actions.png)
 
-<p align="center"><em>Inspector — display name, details, favorite editing, and service-suggested actions. Demo data.</em></p>
+<p align="center"><em>Inspector: suggested actions first, then details and favorite notes. Demo data.</em></p>
 
 ![Favorites filter in dark appearance](Docs/assets/03-favorites-dark.png)
 
@@ -146,7 +162,7 @@ GitHub social preview: [`Docs/assets/github-social-preview.png`](Docs/assets/git
 
 ## CI
 
-Workflows live in [`.github/workflows/`](.github/workflows/) (`ci.yml`, `release.yml`). Templates also remain under [`Docs/github-workflows/`](Docs/github-workflows/). Tag `v*` releases validate `VERSION`, run tests, package ZIP/DMG, optionally sign/notarize, then regenerate checksums on final bytes.
+Workflows live in [`.github/workflows/`](.github/workflows/). Tag `v*` releases validate `VERSION`, run tests, package ZIP/DMG, sign and notarize when credentials exist, regenerate checksums on final bytes, and create a **draft** release for a maintainer to publish.
 
 ## License
 

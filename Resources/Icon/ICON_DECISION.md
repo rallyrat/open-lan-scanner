@@ -1,17 +1,13 @@
 # App icon decision
 
-## Concepts
+**Radar Premium**, chosen for 0.2.0. It replaces the 0.1.x radar arcs, which recent macOS versions show on a grey plate.
 
-| ID | File | Direction |
-|---|---|---|
-| A | `concepts/icon-concept-a-radar.jpg` | Concentric radar arcs + discovered node |
-| B | `concepts/icon-concept-b-mesh.jpg` | Mesh of linked hosts |
-| C | `concepts/icon-concept-c-sweep.jpg` | Horizontal sweep over host dots |
+A mint scope sweeps across a dark dial toward one amber dot: a device being found. The dark dial gives the sweep and the dot the strongest contrast of the variations considered.
 
-## Selection
+| Variation | Why not |
+|---|---|
+| Classic | Less depth |
+| Glass | Pale lens weakens the sweep and the dot at Dock size |
+| Minimal | Clearest when small, but plain when large. Its approach is used at 64 px and below |
 
-**Concept A (radar)** selected for production.
-
-Rationale: strongest Dock silhouette, clearest “discovery/scan” metaphor, matches the teal precision-instrument palette in `DESIGN.md`, remains legible at 16–32 px. Mesh (B) reads too generic; sweep (C) loses clarity when small.
-
-Production assets are a clean vector-aligned re-render of A (not a cropped photo of the concept JPEG): `AppIcon.svg`, `AppIcon-1024.png`, `AppIcon.iconset/`, `AppIcon.icns`.
+To change or rebuild the icon, see `Docs/DISTRIBUTION.md`.

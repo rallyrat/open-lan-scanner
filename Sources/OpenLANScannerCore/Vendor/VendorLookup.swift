@@ -67,8 +67,6 @@ public struct OUIVendorLookup: VendorLooking {
         )
     }
 
-    public static func loadBundledSample() -> OUIVendorLookup { loadDefault() }
-
     public static func loadDefault() -> OUIVendorLookup {
         if let imported = try? loadImportedApplicationSupport() {
             return imported

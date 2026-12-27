@@ -1,4 +1,5 @@
 import AppKit
+import OpenLANScannerCore
 import SwiftUI
 
 enum OLSTheme {
@@ -10,11 +11,11 @@ enum OLSTheme {
     static let mutedText = Color(light: 0x5C6370, dark: 0xA0A6B0)
     static let border = Color(light: 0xD5D8DE, dark: 0x3E4248)
     static let accent = Color(light: 0x0F6B63, dark: 0x3DBEAF)
-    static let onAccent = Color(light: 0xFFFFFF, dark: 0x062E2A)
+    /// Fill behind white button text. Darker than `accent` in dark mode to keep 4.5:1 contrast.
+    static let accentFill = Color(light: 0x0F6B63, dark: 0x147A71)
     static let success = Color(light: 0x1B7F4A, dark: 0x3DDC97)
     static let warning = Color(light: 0xA15C00, dark: 0xF0B429)
     static let error = Color(light: 0xB42318, dark: 0xF97066)
-    static let offline = Color(light: 0x8B919A, dark: 0x6B7280)
 
     // MARK: - Layout tokens (points)
 
@@ -24,8 +25,6 @@ enum OLSTheme {
     static let controlGap: CGFloat = 8
     /// Spacing between related content blocks.
     static let relatedGap: CGFloat = 12
-    /// Spacing between distinct toolbar groups.
-    static let toolbarGroupGap: CGFloat = 16
     /// Vertical spacing between inspector sections.
     static let inspectorSectionGap: CGFloat = 20
     /// Default results-table row height.
@@ -37,12 +36,12 @@ enum OLSTheme {
     /// Compact table body text size.
     static let tableFontSizeCompact: CGFloat = 12
     /// Inspector pane width.
-    static let inspectorMinWidth: CGFloat = 300
-    static let inspectorIdealWidth: CGFloat = 320
+    static let inspectorMinWidth: CGFloat = 270
+    static let inspectorIdealWidth: CGFloat = 300
     static let inspectorMaxWidth: CGFloat = 360
-    /// Default / minimum window sizes after toolbar adaptability work.
-    static let windowMinWidth: CGFloat = 920
-    static let windowMinHeight: CGFloat = 560
+    /// Minimum and first-launch window sizes.
+    static let windowMinWidth: CGFloat = 800
+    static let windowMinHeight: CGFloat = 480
     static let windowDefaultWidth: CGFloat = 1120
     static let windowDefaultHeight: CGFloat = 700
 
@@ -58,7 +57,9 @@ enum OLSTheme {
         })
     }
 
-    static var statusNoResponseNSColor: NSColor { .secondaryLabelColor }
+    static func statusSymbol(_ status: HostReachability) -> String {
+        status == .online ? "checkmark.circle.fill" : "questionmark.circle"
+    }
 }
 
 extension Color {

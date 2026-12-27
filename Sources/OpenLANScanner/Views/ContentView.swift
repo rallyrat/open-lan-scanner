@@ -1,50 +1,26 @@
 import AppKit
 import OpenLANScannerCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 @MainActor
 struct ContentView: View {
     @Bindable var model: ScanSessionViewModel
-    @State private var showHistory = false
-    @State private var sortColumn = UserDefaults.standard.string(forKey: "ols.sort.column") ?? "hostname"
-    @State private var sortAscending = UserDefaults.standard.object(forKey: "ols.sort.ascending") as? Bool ?? true
 
     var body: some View {
+        // Filter once per pass; the table, counts, and empty state all use the same rows.
+        let visible = model.filteredHosts
         VStack(spacing: 0) {
-            ToolbarView(model: model)
-            if let warning = model.permissionWarning {
-                HStack(spacing: OLSTheme.controlGap) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                    Text(warning)
-                        .font(.caption)
-                    Spacer()
-                    Button("System Settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(.link)
-                    Button("Dismiss") { model.permissionWarning = nil }
-                        .buttonStyle(.borderless)
-                }
-                .padding(.horizontal, OLSTheme.contentInset)
-                .padding(.vertical, 6)
-                .background(OLSTheme.warning.opacity(0.15))
-            }
-            if let banner = model.actionBanner {
-                HStack {
-                    Text(banner).font(.caption)
-                    Spacer()
-                    Button("OK") { model.actionBanner = nil }.buttonStyle(.borderless)
-                }
-                .padding(.horizontal, OLSTheme.contentInset)
-                .padding(.vertical, 4)
-                .background(OLSTheme.surface)
+            ScanBar(model: model)
+            ResultsBar(model: model, counts: ResultCounts(all: model.hosts, visible: visible))
+            // The empty state already explains a fully blocked scan.
+            if let warning = model.permissionWarning, model.emptyState != .permissionDenied {
+                permissionBanner(warning)
             }
             Divider()
             HSplitView {
-                resultsPane
+                resultsPane(visible)
+                    .frame(minWidth: 460, maxWidth: .infinity, minHeight: 240, maxHeight: .infinity)
+                    .layoutPriority(1)
                 if model.showInspector {
                     InspectorView(model: model)
                 }
@@ -53,16 +29,26 @@ struct ContentView: View {
             statusBar
         }
         .background(OLSTheme.background)
-        .frame(minWidth: OLSTheme.windowMinWidth, minHeight: OLSTheme.windowMinHeight)
-        .alert("Large range", isPresented: $model.showLargeRangeConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Scan \(model.pendingAddressCount) addresses") {
-                model.confirmLargeRangeScan()
+        .navigationSubtitle(subtitle)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { model.showHistory = true } label: {
+                    Label("History", systemImage: "clock.arrow.circlepath")
+                }
+                .help("Compare saved scans (⌘Y)")
+                Toggle(isOn: $model.showInspector) {
+                    Label("Inspector", systemImage: "sidebar.trailing")
+                }
+                .help(model.showInspector ? "Hide the inspector (⌥⌘I)" : "Show the inspector (⌥⌘I)")
             }
-        } message: {
-            Text("This target expands to \(model.pendingAddressCount) addresses. Continue?")
         }
-        .alert("Error", isPresented: Binding(
+        .alert("Scan \(model.pendingAddressCount.formatted()) addresses?", isPresented: $model.showLargeRangeConfirm) {
+            Button("Cancel", role: .cancel) { model.focusRange() }
+            Button("Scan") { model.confirmLargeRangeScan() }
+        } message: {
+            Text("A range this large can take a while and adds traffic to the network.")
+        }
+        .alert("Something went wrong", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }
         )) {
@@ -70,224 +56,213 @@ struct ContentView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
-        .sheet(isPresented: $showHistory) {
-            HistoryView(model: model)
-        }
-        .onAppear {
-            model.refreshInterfaces(selectPreferred: model.selectedInterfaceID == nil)
-            model.recomputeEmptyState()
-        }
-    }
-
-    private var resultsPane: some View {
-        Group {
-            if shouldShowEmptyOverlay {
-                emptyState
-            } else {
-                ResultsTableView(
-                    hosts: model.filteredHosts,
-                    selection: $model.selectedHostID,
-                    selectedIDs: $model.selectedHostIDs,
-                    sortColumn: sortColumn,
-                    sortAscending: sortAscending,
-                    compactDensity: model.compactTableDensity,
-                    showMACColumn: model.showMACColumn,
-                    showVendorColumn: model.showVendorColumn,
-                    onSortChange: { column, ascending in
-                        sortColumn = column
-                        sortAscending = ascending
-                        UserDefaults.standard.set(column, forKey: "ols.sort.column")
-                        UserDefaults.standard.set(ascending, forKey: "ols.sort.ascending")
-                    },
-                    onDoubleClick: { host in
-                        if host.services.contains(where: { $0.port == 445 }) {
-                            DeviceActions.openSMB(ip: host.ip)
-                        } else if host.services.contains(where: { $0.port == 443 }) {
-                            DeviceActions.openHTTP(ip: host.ip, secure: true)
-                        } else if host.services.contains(where: { $0.port == 80 }) {
-                            DeviceActions.openHTTP(ip: host.ip, secure: false)
-                        } else {
-                            DeviceActions.copyToPasteboard([host.ip.dotted])
-                        }
-                    },
-                    onContextAction: handleContext
-                )
-                .frame(minWidth: 480, minHeight: 280)
-            }
+        .sheet(isPresented: $model.showHistory) { HistoryView(model: model) }
+        .sheet(item: $model.favoriteBeingEdited) { FavoriteEditor(model: model, host: $0) }
+        .onAppear { model.refreshInterfaces(selectPreferred: model.selectedInterfaceID == nil) }
+        .onChange(of: model.isScanning) { _, scanning in
+            AccessibilityNotification.Announcement(scanning ? "Scan started" : model.statusMessage).post()
         }
     }
 
-    private var shouldShowEmptyOverlay: Bool {
-        switch model.emptyState {
-        case .idleWithResults, .scanning:
-            return model.filteredHosts.isEmpty && model.emptyState != .scanning
-        case .noFilterMatches:
-            return true
-        default:
-            return model.filteredHosts.isEmpty
-        }
+    private var subtitle: String {
+        if model.isDemo { return "Demo data" }
+        return model.activeTarget.isEmpty ? "" : "Results for \(model.activeTarget)"
     }
 
-    private var emptyState: some View {
-        VStack(spacing: OLSTheme.relatedGap) {
-            Image(systemName: emptyIcon)
-                .font(.system(size: 28, weight: .regular))
-                .foregroundStyle(OLSTheme.accent)
-            Text(emptyTitle)
-                .font(.title3.weight(.semibold))
-            Text(emptyBody)
+    private func permissionBanner(_ warning: String) -> some View {
+        HStack(spacing: OLSTheme.controlGap) {
+            Label(warning, systemImage: "lock.shield.fill")
                 .font(.callout)
-                .foregroundStyle(OLSTheme.mutedText)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 440)
-            HStack(spacing: OLSTheme.controlGap) {
-                ForEach(emptyActions, id: \.0) { title, action in
-                    Button(title, action: action)
-                }
-            }
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Open System Settings", action: openPrivacySettings)
+            Button("Dismiss") { model.permissionWarning = nil }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(OLSTheme.contentInset)
+        .padding(.horizontal, OLSTheme.contentInset)
+        .padding(.vertical, OLSTheme.controlGap)
+        .background(OLSTheme.warning.opacity(0.15))
     }
 
-    private var emptyIcon: String {
-        switch model.emptyState {
-        case .noInterface: return "cable.connector.slash"
-        case .permissionDenied: return "lock.shield"
-        case .scanning: return "antenna.radiowaves.left.and.right"
-        case .noFilterMatches: return "line.3.horizontal.decrease.circle"
-        case .noDevices: return "wifi.exclamationmark"
-        default: return "wifi"
+    @ViewBuilder
+    private func resultsPane(_ visible: [HostRecord]) -> some View {
+        if visible.isEmpty {
+            EmptyResultsView(model: model, openPrivacySettings: openPrivacySettings)
+        } else {
+            ResultsTableView(hosts: visible, model: model)
         }
     }
 
-    private var emptyTitle: String {
-        switch model.emptyState {
-        case .noInterface: return "No usable network interface"
-        case .permissionDenied: return "Local Network access blocked"
-        case .scanning: return "Scanning…"
-        case .noFilterMatches: return "No rows match filters"
-        case .noDevices: return "No devices responded"
-        default: return "Ready to scan"
-        }
-    }
-
-    private var emptyBody: String {
-        switch model.emptyState {
-        case .noInterface:
-            return "Connect Ethernet or Wi‑Fi, then refresh interfaces. VPN-only adapters may not show LAN neighbors."
-        case .permissionDenied:
-            return model.permissionWarning ?? "Allow Local Network access for Open LAN Scanner, then scan again."
-        case .scanning:
-            return "Live results appear as hosts respond. Stop cancels in-flight probes."
-        case .noFilterMatches:
-            return "Clear search or filters to see discovered hosts."
-        case .noDevices:
-            return "No live evidence in this range. That does not prove hosts are offline — try ICMP, wider discovery ports, or a different interface."
-        default:
-            return "Choose an interface, confirm the address range, then press Scan. Open TCP ports or TCP refusals count as responses; timeouts do not."
-        }
-    }
-
-    private var emptyActions: [(String, () -> Void)] {
-        switch model.emptyState {
-        case .noInterface:
-            return [("Refresh Interfaces", { model.refreshInterfaces(selectPreferred: true) })]
-        case .permissionDenied:
-            return [("Scan Again", { model.requestScan() })]
-        case .noFilterMatches:
-            return [("Clear Filters", {
-                model.searchText = ""
-                model.showOnlineOnly = false
-                model.showFavoritesOnly = false
-                model.recomputeEmptyState()
-            })]
-        case .noDevices, .firstLaunch:
-            return [
-                ("Use Interface Subnet", { model.applySelectedInterfaceSubnet() }),
-                ("Scan", { model.requestScan() })
-            ]
-        default:
-            return []
+    private func openPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
+            NSWorkspace.shared.open(url)
         }
     }
 
     private var statusBar: some View {
         HStack(spacing: OLSTheme.relatedGap) {
-            Text(model.statusMessage)
-                .font(.caption)
-                .foregroundStyle(OLSTheme.mutedText)
+            Text(model.actionBanner ?? model.statusMessage)
                 .lineLimit(1)
-                .help(model.statusMessage)
+                .help(model.actionBanner ?? model.statusMessage)
             Spacer(minLength: OLSTheme.controlGap)
             if model.isScanning {
                 ProgressView(value: model.progress.fraction)
-                    .frame(width: 100)
-                    .help("Scan progress")
+                    .frame(width: 120)
+                    .accessibilityLabel("Scan progress")
+                Text("\(model.progress.completed) of \(model.progress.total)")
             }
-            Text("\(model.filteredHosts.count) shown · \(model.filteredHosts.filter { $0.status == .online }.count) responded")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(OLSTheme.mutedText)
-                .lineLimit(1)
-            Text(elapsedLabel)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(OLSTheme.mutedText)
-                .lineLimit(1)
-            Button("History") { showHistory = true }
-                .buttonStyle(.plain)
-                .font(.caption)
-                .help("Saved scans")
+            if model.isScanning || model.elapsed > 0 {
+                Text(elapsedLabel).accessibilityLabel("Elapsed time \(elapsedLabel)")
+            }
         }
+        .font(.callout)
+        .monospacedDigit()
+        .foregroundStyle(OLSTheme.mutedText)
         .padding(.horizontal, OLSTheme.contentInset)
         .padding(.vertical, 6)
         .background(OLSTheme.surface)
+        // A confirmation gives way to the scan status after a few seconds.
+        .task(id: model.actionBanner) {
+            guard let message = model.actionBanner else { return }
+            AccessibilityNotification.Announcement(message).post()
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { model.actionBanner = nil }
+        }
     }
 
     private var elapsedLabel: String {
-        let t = model.elapsed
-        return String(format: "%02d:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60))
+        String(format: "%d:%04.1f", Int(model.elapsed) / 60, model.elapsed.truncatingRemainder(dividingBy: 60))
+    }
+}
+
+/// Explains why the table is empty and offers one clear next step.
+@MainActor
+struct EmptyResultsView: View {
+    let model: ScanSessionViewModel
+    let openPrivacySettings: () -> Void
+
+    private struct Action {
+        var title: String
+        var run: () -> Void
+
+        init(_ title: String, _ run: @escaping () -> Void) {
+            self.title = title
+            self.run = run
+        }
     }
 
-    private func handleContext(_ host: HostRecord, _ action: ResultsTableView.ResultsTableContextAction) {
-        // Ensure inspector targets the context host.
-        model.selectedHostID = host.id
-        model.selectedHostIDs = [host.id]
-        switch action {
-        case .favorite:
-            model.toggleFavorite(host)
-        case .copyIP:
-            DeviceActions.copyToPasteboard([host.ip.dotted])
-            model.showAction("Copied IP \(host.ip.dotted)")
-        case .copyRows:
-            model.copySelectedRows()
-        case .smb:
-            DeviceActions.openSMB(ip: host.ip)
-        case .http:
-            DeviceActions.openHTTP(ip: host.ip, secure: false)
-        case .https:
-            DeviceActions.openHTTP(ip: host.ip, secure: true)
-        case .ssh:
-            DeviceActions.openSSH(ip: host.ip)
-        case .vnc:
-            DeviceActions.openVNC(ip: host.ip)
-        case .rdp:
-            do {
-                try DeviceActions.openRDP(ip: host.ip)
-                model.showAction("Opened RDP for \(host.ip.dotted)")
-            } catch {
-                model.errorMessage = error.localizedDescription
-            }
-        case .wol:
-            Task {
-                do {
-                    try await DeviceActions.wakeOnLAN(mac: host.macAddress)
-                    model.showAction("Sent Wake-on-LAN to \(host.macAddress ?? "")")
-                } catch {
-                    model.errorMessage = error.localizedDescription
+    private struct Message {
+        var icon: String
+        var title: String
+        var message: String
+        var primary: Action?
+        var secondary: Action?
+        var help: String?
+    }
+
+    var body: some View {
+        let content = currentContent
+        VStack(spacing: OLSTheme.relatedGap) {
+            Image(systemName: content.icon)
+                .font(.system(size: 34))
+                .foregroundStyle(OLSTheme.accent)
+                .accessibilityHidden(true)
+            Text(content.title).font(.title2.weight(.semibold))
+            Text(content.message)
+                .foregroundStyle(OLSTheme.mutedText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 380)
+            HStack(spacing: OLSTheme.controlGap) {
+                if let secondary = content.secondary {
+                    Button(secondary.title, action: secondary.run)
+                }
+                if let primary = content.primary {
+                    Button(primary.title, action: primary.run)
+                        .buttonStyle(.borderedProminent)
+                        .tint(OLSTheme.accentFill)
+                }
+                if let help = content.help {
+                    ContextHelp(title: "What counts as a response", text: help)
                 }
             }
-        case .ping:
-            DeviceActions.ping(ip: host.ip)
+            .padding(.top, 4)
+        }
+        .padding(OLSTheme.contentInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(OLSTheme.surface)
+    }
+
+    private static let responseHelp = """
+        A device counts as responding when a TCP port opens or refuses a connection, or when it answers a ping \
+        or Bonjour query. Firewalls, sleep, and guest networks can keep a working device silent.
+        """
+
+    private var currentContent: Message {
+        switch model.emptyState {
+        case .firstLaunch:
+            return Message(
+                icon: "dot.radiowaves.left.and.right",
+                title: "Find devices on your network",
+                message: "Check the interface and range above, then scan.",
+                primary: Action("Scan \(model.rangeText.count < 34 ? model.rangeText : "This Range")", model.requestScan),
+                help: Self.responseHelp
+            )
+        case .noInterface:
+            return Message(
+                icon: "cable.connector.slash",
+                title: "No network connection",
+                message: "Connect to Wi‑Fi or Ethernet, then check again.",
+                primary: Action("Check Again", { model.refreshInterfaces(selectPreferred: true) })
+            )
+        case .ipv6Only:
+            return Message(
+                icon: "network.slash",
+                title: "This network uses IPv6 only",
+                message: "Open LAN Scanner finds devices by IPv4 address. Connect to a network that provides IPv4, then check again.",
+                primary: Action("Check Again", { model.refreshInterfaces(selectPreferred: true) })
+            )
+        case .scanning:
+            return Message(
+                icon: "dot.radiowaves.left.and.right",
+                title: "Scanning \(model.progress.total.formatted()) addresses",
+                message: model.filter.isActive && !model.hosts.isEmpty
+                    ? "Devices found so far are hidden by the current filter."
+                    : "Devices appear here as they respond."
+            )
+        case .stopped:
+            return Message(
+                icon: "stop.circle",
+                title: "Scan stopped",
+                message: "Nothing had responded yet.",
+                primary: Action("Scan Again", model.requestScan)
+            )
+        case .permissionDenied:
+            return Message(
+                icon: "lock.shield",
+                title: "Local Network access is off",
+                message: "macOS is blocking the scan. Allow Open LAN Scanner, then scan again.",
+                primary: Action("Open System Settings", openPrivacySettings),
+                secondary: Action("Scan Again", model.requestScan)
+            )
+        case .noDevices:
+            return Message(
+                icon: "wifi.exclamationmark",
+                title: "No devices responded",
+                message: "Devices may still be there. Check that the interface and range match your network.",
+                primary: Action("Scan Again", model.requestScan),
+                secondary: model.filter.isActive && !model.hosts.isEmpty ? Action("Show All Devices", model.clearFilters) : nil,
+                help: Self.responseHelp
+            )
+        case .noFilterMatches, .idleWithResults:
+            let count = model.hosts.count
+            return Message(
+                icon: "line.3.horizontal.decrease.circle",
+                title: "No matches",
+                message: model.filter.searchesForIPv6 ? "Results are listed by IPv4 address. Search by name, IPv4, or MAC address."
+                    : count == 1 ? "1 device is hidden by filters or search."
+                    : "\(count.formatted()) devices are hidden by filters or search.",
+                primary: Action("Clear Filters", model.clearFilters)
+            )
         }
     }
 }

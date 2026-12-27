@@ -84,6 +84,16 @@ public struct FileFavoritesStore: FavoritesStoring {
 
     public func load() throws -> [FavoriteDevice] {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
+        do {
+            return try readFile()
+        } catch {
+            // The next save would replace this file, so keep a copy the user can recover.
+            UnreadableFile.keepCopy(of: fileURL)
+            throw error
+        }
+    }
+
+    private func readFile() throws -> [FavoriteDevice] {
         let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
         if let size = attrs[.size] as? NSNumber, size.intValue > Self.maxFileByteCount {
             throw FavoritesError.malformedImport(

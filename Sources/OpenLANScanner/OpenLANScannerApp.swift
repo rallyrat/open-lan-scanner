@@ -6,103 +6,92 @@ import UniformTypeIdentifiers
 @main
 @MainActor
 struct OpenLANScannerApp: App {
-    @State private var model = ScanSessionViewModel()
-    @State private var didApplyDemoLaunch = false
+    // Demo launches get an isolated model. The person's own data is never opened, even briefly.
+    @State private var model = DemoScreenshotLaunchOptions.isDemoUI
+        ? DemoScreenshotCatalog.makeModel() : ScanSessionViewModel()
+    @State private var didStartDemoExport = false
 
     var body: some Scene {
         WindowGroup("Open LAN Scanner") {
             ContentView(model: model)
                 .frame(minWidth: OLSTheme.windowMinWidth, minHeight: OLSTheme.windowMinHeight)
-                .onAppear {
-                    applyDemoLaunchIfNeeded()
-                }
+                .tint(OLSTheme.accent)
+                .onAppear(perform: startDemoExportIfNeeded)
         }
         .defaultSize(width: OLSTheme.windowDefaultWidth, height: OLSTheme.windowDefaultHeight)
         .commands {
             CommandGroup(replacing: .newItem) {}
-            CommandGroup(replacing: .pasteboard) {
-                Button("Copy") {
-                    if Self.isEditingText {
-                        NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
-                    } else {
-                        model.copySelectedRows()
+            CommandGroup(after: .pasteboard) {
+                Button("Copy IP Addresses") { model.copySelectedIPs() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .disabled(model.selectedHosts.isEmpty)
+            }
+            CommandGroup(after: .textEditing) {
+                Button("Find in Results") { model.focusSearch() }
+                    .keyboardShortcut("f", modifiers: .command)
+            }
+            CommandGroup(before: .toolbar) {
+                FilterToggles(model: model)
+                Button("Clear Filters") { model.clearFilters() }
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
+                    .disabled(!model.filter.isActive)
+                Divider()
+                Menu("Columns") {
+                    ForEach(ResultsTableLayout.Column.allCases, id: \.self) { column in
+                        Toggle(column.title, isOn: Binding(
+                            get: { model.tableLayout.isVisible(column) },
+                            set: { model.tableLayout.setVisible(column, $0) }
+                        ))
+                        .disabled(!column.canHide)
                     }
+                    Divider()
+                    Button("Restore Default Columns") { model.tableLayout = .standard }
                 }
-                .keyboardShortcut("c", modifiers: [.command])
-                Button("Copy Selected IPs") {
-                    guard !Self.isEditingText else {
-                        NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
-                        return
-                    }
-                    model.copySelectedIPs()
-                }
+                Toggle("Inspector", isOn: $model.showInspector)
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                Divider()
             }
             CommandMenu("Scan") {
                 Button("Scan") { model.requestScan() }
-                    .keyboardShortcut("r", modifiers: [.command])
+                    .keyboardShortcut("r", modifiers: .command)
                 Button("Stop") { model.stopScan() }
-                    .keyboardShortcut(".", modifiers: [.command])
+                    .keyboardShortcut(".", modifiers: .command)
+                    .disabled(!model.isScanning)
                 Divider()
-                Button("Use Interface Subnet") { model.applySelectedInterfaceSubnet() }
-                Button("Snap to /24") { model.applyClassC() }
+                Button("Edit Range") { model.focusRange() }
+                    .keyboardShortcut("l", modifiers: .command)
+                RangeCommands(model: model)
                 Divider()
-                Button("Refresh Interfaces") { model.refreshInterfaces(selectPreferred: false) }
+                Button("Compare Saved Scans…") { model.showHistory = true }
+                    .keyboardShortcut("y", modifiers: .command)
             }
             CommandMenu("Results") {
                 Menu("Export CSV") {
                     Button("All Results…") { exportCSV(.allResults) }
-                    Button("Filtered Results…") { exportCSV(.filteredResults) }
+                    Button("Visible Rows…") { exportCSV(.filteredResults) }
                     Button("Selected Rows…") { exportCSV(.selectedRows) }
                 }
                 Menu("Export JSON") {
                     Button("All Results…") { exportJSON(.allResults) }
-                    Button("Filtered Results…") { exportJSON(.filteredResults) }
+                    Button("Visible Rows…") { exportJSON(.filteredResults) }
                     Button("Selected Rows…") { exportJSON(.selectedRows) }
                 }
                 Divider()
                 Button("Export Favorites…") { exportFavorites() }
                 Button("Import Favorites…") { importFavorites() }
             }
-            CommandMenu("Host") {
-                Button("Open SMB") {
-                    if let host = model.selectedHost { DeviceActions.openSMB(ip: host.ip) }
+            CommandMenu("Device") {
+                Button("Open") { if let host = model.selectedHost { model.openPreferred(host) } }
+                    .keyboardShortcut("o", modifiers: .command)
+                Divider()
+                ForEach(DeviceCommand.connections) { deviceButton($0) }
+                Divider()
+                ForEach(DeviceCommand.tools) { deviceButton($0) }
+                Divider()
+                Button(model.selectedHost?.isFavorite == true ? "Edit Favorite…" : "Add to Favorites…") {
+                    model.favoriteBeingEdited = model.selectedHost
                 }
-                .disabled(model.selectedHost == nil)
-                Button("Open HTTP") {
-                    if let host = model.selectedHost { DeviceActions.openHTTP(ip: host.ip, secure: false) }
-                }
-                .disabled(model.selectedHost == nil)
-                Button("Open HTTPS") {
-                    if let host = model.selectedHost { DeviceActions.openHTTP(ip: host.ip, secure: true) }
-                }
-                .disabled(model.selectedHost == nil)
-                Button("SSH") {
-                    if let host = model.selectedHost { DeviceActions.openSSH(ip: host.ip) }
-                }
-                .disabled(model.selectedHost == nil)
-                Button("Screen Sharing") {
-                    if let host = model.selectedHost { DeviceActions.openVNC(ip: host.ip) }
-                }
-                .disabled(model.selectedHost == nil)
-                Button("Wake-on-LAN") {
-                    guard let host = model.selectedHost else { return }
-                    Task {
-                        do {
-                            try await DeviceActions.wakeOnLAN(mac: host.macAddress)
-                            model.showAction("Sent Wake-on-LAN to \(host.macAddress ?? "")")
-                        } catch {
-                            model.errorMessage = error.localizedDescription
-                        }
-                    }
-                }
-                .disabled(model.selectedHost?.macAddress == nil)
-                Button("Ping") {
-                    if let host = model.selectedHost { DeviceActions.ping(ip: host.ip) }
-                }
-                .disabled(model.selectedHost == nil)
-                Button("Traceroute") {
-                    if let host = model.selectedHost { DeviceActions.traceroute(ip: host.ip) }
-                }
+                .keyboardShortcut("d", modifiers: .command)
                 .disabled(model.selectedHost == nil)
             }
         }
@@ -111,85 +100,20 @@ struct OpenLANScannerApp: App {
         }
     }
 
-    private static var isEditingText: Bool {
-        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
-        return responder is NSTextView || responder is NSTextField || responder is NSText
+    private func deviceButton(_ command: DeviceCommand) -> some View {
+        Button(command.title) {
+            if let host = model.selectedHost { model.perform(command, on: host) }
+        }
+        .disabled(model.selectedHost.map { !command.isAvailable(for: $0) } ?? true)
     }
 
-    private func applyDemoLaunchIfNeeded() {
-        guard !didApplyDemoLaunch else { return }
-        didApplyDemoLaunch = true
-        guard DemoScreenshotLaunchOptions.isDemoUI else { return }
-
-        model.loadDemoScreenshotData()
+    private func startDemoExportIfNeeded() {
+        guard model.isDemo, !didStartDemoExport,
+              let directory = DemoScreenshotLaunchOptions.exportDirectory else { return }
+        didStartDemoExport = true
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-
-        guard let exportDir = DemoScreenshotLaunchOptions.exportDirectory else { return }
-        Task { @MainActor in
-            await exportDemoScreenshots(to: exportDir)
-        }
-    }
-
-    private func exportDemoScreenshots(to directory: URL) async {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // Allow SwiftUI + AppKit table to settle before capturing.
-        try? await Task.sleep(nanoseconds: 1_200_000_000)
-
-        let appearance = NSApp.effectiveAppearance
-        defer { NSApp.appearance = appearance }
-
-        // 1) Main results + inspector (light) — NAS selected for SMB/SSH services
-        NSApp.appearance = NSAppearance(named: .aqua)
-        model.showFavoritesOnly = false
-        model.showInspector = true
-        await settleSelection(ip: "203.0.113.20")
-        try? DemoWindowCapture.captureKeyWindowPNG(
-            to: directory.appendingPathComponent("01-main-results.png")
-        )
-
-        // 2) Laptop selected — inspector actions + hostname-focused detail
-        await settleSelection(ip: "203.0.113.42")
-        try? DemoWindowCapture.captureKeyWindowPNG(
-            to: directory.appendingPathComponent("02-inspector-actions.png")
-        )
-
-        // 3) Favorites filter in dark appearance
-        NSApp.appearance = NSAppearance(named: .darkAqua)
-        model.showFavoritesOnly = true
-        await settleSelection(ip: "203.0.113.1")
-        try? DemoWindowCapture.captureKeyWindowPNG(
-            to: directory.appendingPathComponent("03-favorites-dark.png")
-        )
-
-        // Signal completion for automation wrappers.
-        let marker = directory.appendingPathComponent("EXPORT_DONE")
-        try? "ok\n".write(to: marker, atomically: true, encoding: .utf8)
-        NSApp.terminate(nil)
-    }
-
-    /// Apply demo selection and wait until model + next run-loop turns agree (avoids capture races).
-    private func settleSelection(ip: String) async {
-        // Clear first so AppKit cannot briefly show a previous multi-selection.
-        model.selectedHostID = nil
-        model.selectedHostIDs = []
-        await Task.yield()
-        try? await Task.sleep(nanoseconds: 120_000_000)
-        model.selectDemoHost(ip: ip)
-        for _ in 0..<12 {
-            await Task.yield()
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            if model.selectedHostID == ip, model.selectedHostIDs == [ip],
-               model.selectedHost?.ip.dotted == ip {
-                break
-            }
-            model.selectDemoHost(ip: ip)
-        }
-        // Extra settle so AppKit table highlight catches up with bindings.
-        try? await Task.sleep(nanoseconds: 600_000_000)
-        if model.selectedHost?.ip.dotted != ip {
-            fputs("warning: demo selection did not settle on \(ip)\n", stderr)
-        }
+        Task { await DemoScreenshotExporter(model: model, directory: directory).run() }
     }
 
     private func exportCSV(_ scope: ScanSessionViewModel.ExportScope) {

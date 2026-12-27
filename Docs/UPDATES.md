@@ -1,6 +1,6 @@
 # Automatic updates — planned approach
 
-Open LAN Scanner does **not** ship an in-app updater in `0.1.0`.
+Open LAN Scanner does **not** ship an in-app updater yet.
 
 ## Recommendation
 

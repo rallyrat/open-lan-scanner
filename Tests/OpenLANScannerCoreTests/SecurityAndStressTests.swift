@@ -24,7 +24,7 @@ final class SecurityAndStressTests: XCTestCase {
         XCTAssertTrue(lit.hasSuffix("\""))
         XCTAssertTrue(lit.contains("\\\""))
         XCTAssertTrue(lit.contains("\\\\"))
-        XCTAssertTrue(DeviceActions.isSafeRemoteUsername("jaiden"))
+        XCTAssertTrue(DeviceActions.isSafeRemoteUsername("alex"))
         XCTAssertTrue(DeviceActions.isSafeRemoteUsername("user.name-1"))
         XCTAssertFalse(DeviceActions.isSafeRemoteUsername("user; rm -rf /"))
         XCTAssertFalse(DeviceActions.isSafeRemoteUsername("a\"b"))

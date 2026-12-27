@@ -11,8 +11,8 @@ public enum HostReachability: String, Sendable, Codable, CaseIterable {
     public var displayLabel: String {
         switch self {
         case .online: return "Responded"
-        case .offline: return "Offline"
-        case .unknown: return "No response"
+        // Silence cannot prove a device is offline, so both read the same to people.
+        case .offline, .unknown: return "No response"
         }
     }
 }
@@ -106,7 +106,9 @@ public struct HostRecord: Identifiable, Hashable, Sendable, Codable {
 
     public var displayName: String {
         if let customName, !customName.isEmpty { return customName }
-        if let hostname, !hostname.isEmpty { return hostname }
+        if let hostname, let friendly = HostNaming.cleaned(hostname) {
+            return HostNaming.friendlyDisplayName(friendly)
+        }
         return ip.dotted
     }
 
@@ -117,7 +119,10 @@ public struct HostRecord: Identifiable, Hashable, Sendable, Codable {
         } else if status == .unknown, other.status != .unknown {
             status = other.status
         }
-        if let hostname = other.hostname, !hostname.isEmpty { self.hostname = hostname }
+        // Keep an existing network name; fill only when we still lack one.
+        if HostNaming.cleaned(hostname) == nil, let incoming = HostNaming.cleaned(other.hostname) {
+            hostname = incoming
+        }
         if let mac = other.macAddress, !mac.isEmpty { macAddress = mac }
         if let vendor = other.vendor, !vendor.isEmpty { self.vendor = vendor }
         if let ms = other.responseTimeMs {
