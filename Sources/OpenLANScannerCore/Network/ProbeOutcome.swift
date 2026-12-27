@@ -30,6 +30,8 @@ public struct DiscoveryEvidence: Hashable, Sendable, Codable, Equatable {
         case tcpRefused
         case icmpEcho
         case bonjour
+        /// Listed in this Mac's neighbor table without answering a probe. Suggests presence, proves nothing.
+        case neighborEntry
 
         public var displayLabel: String {
             switch self {
@@ -37,6 +39,7 @@ public struct DiscoveryEvidence: Hashable, Sendable, Codable, Equatable {
             case .tcpRefused: return "TCP connection refused"
             case .icmpEcho: return "ICMP echo reply"
             case .bonjour: return "Bonjour"
+            case .neighborEntry: return "Listed in this Mac’s neighbor table"
             }
         }
     }

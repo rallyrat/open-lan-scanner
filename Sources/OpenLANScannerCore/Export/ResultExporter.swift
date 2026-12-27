@@ -1,5 +1,7 @@
 import Foundation
 
+/// Rows are written in the order given. New CSV columns are only ever added at the end, so
+/// spreadsheets and scripts made for earlier versions keep working.
 public enum ResultExporter {
     public static func csv(from hosts: [HostRecord]) -> String {
         var lines: [String] = []
@@ -15,11 +17,17 @@ public enum ResultExporter {
                 "services",
                 "favorite",
                 "custom_name",
-                "notes"
+                "notes",
+                "response",
+                "status_explanation",
+                "last_seen",
+                "last_response",
+                "manufacturer",
+                "device_type"
             ].joined(separator: ",")
         )
 
-        for host in hosts.sorted(by: { $0.ip < $1.ip }) {
+        for host in hosts {
             let services = host.services.map { "\($0.name):\($0.port)" }.joined(separator: " ")
             let row: [String] = [
                 host.status.rawValue,
@@ -32,7 +40,13 @@ public enum ResultExporter {
                 services,
                 host.isFavorite ? "true" : "false",
                 host.customName ?? "",
-                host.notes ?? ""
+                host.notes ?? "",
+                host.response.rawValue,
+                host.statusExplanation ?? "",
+                host.lastSeen?.formatted(.iso8601) ?? "",
+                host.lastResponse?.formatted(.iso8601) ?? "",
+                host.vendorLabel ?? "",
+                host.categoryAssessment.category.rawValue
             ]
             lines.append(row.map(escapeCSV).joined(separator: ","))
         }
@@ -43,7 +57,7 @@ public enum ResultExporter {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(hosts.sorted(by: { $0.ip < $1.ip }))
+        return try encoder.encode(hosts)
     }
 
     public static func escapeCSV(_ field: String) -> String {

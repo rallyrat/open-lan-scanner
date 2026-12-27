@@ -14,7 +14,7 @@ Native, open-source **macOS LAN scanner**. Scan local IPv4 ranges, review live h
 
 | | |
 |---|---|
-| **Platform** | macOS 14.0+ (Apple Silicon and Intel when you build for that architecture) |
+| **Platform** | macOS 14.0+ on Apple silicon. Intel when you build from source |
 | **Stack** | Swift, SwiftUI, AppKit table, Network.framework |
 | **License** | MIT |
 | **Status** | Early public release (`0.x`) |
@@ -25,12 +25,15 @@ Native, open-source **macOS LAN scanner**. Scan local IPv4 ranges, review live h
 - Host discovery separate from service probes (TCP open/refuse, optional ICMP, best-effort Bonjour)
 - Bounded concurrent scanning with cancel, progress, live results, and progressive enrichment
 - Columns: status, IP (numeric sort), display name, MAC, vendor, probe latency, services — multi-select and copy
-- Filters: search by name, IP, MAC (any common format), vendor, or service; responded only; favorites only. Active filters are always shown, with one button to clear them
+- Status for every device: Online, Offline, or Unknown, with the reason. One missed reply is never called offline
+- Filters by status, response, vendor, device type, favorites, hostname, and MAC address. They combine with each other and with search
+- Manufacturer names from the complete IEEE lists, with logos, looked up on your Mac
+- Device type icons that you can change
+- Automatic updates with signed downloads, if you allow them
 - Column chooser with saved order, widths, and visibility
 - Actions: SMB, HTTP/HTTPS, SSH, Screen Sharing (VNC), RDP (if a client is installed), Wake-on-LAN, Ping, Traceroute
 - Favorites with notes; CSV/JSON export for all, filtered, or selected rows
 - Compare saved scans on this Mac: shows time and range, flags uncertain matches, and reports a missing response only for addresses both scans checked
-- OUI import to Application Support
 - Local preferences only — no telemetry or cloud backend
 
 ## Install (releases)
@@ -90,7 +93,7 @@ Ordinary `swift build` / `./Scripts/build-app.sh` never requires Apple credentia
 ## Limitations
 
 - **IPv4 only.** An IPv6 network is too large to scan address by address, so IPv6 ranges are refused with an explanation. A device that offers both is listed by its IPv4 address; one that offers only IPv6 is not listed.
-- A failed probe does **not** prove a host is offline (“No response” / “Not observed”).
+- **Offline is a conclusion, not proof.** It needs at least two missed scans while others on the same network answered. A sleeping phone or a strict firewall can still look offline.
 - Neighbor-cache MACs alone are not treated as proof a device is currently online.
 - Interface binding uses supported Network.framework constraints; some routes cannot be forced — the UI explains this.
 - Bonjour discovery is best-effort and often hostname-oriented; it is not a complete inventory.
@@ -122,6 +125,8 @@ CREATE_DMG=1 ./Scripts/package-release.sh
 
 - [Architecture](Docs/ARCHITECTURE.md)
 - [Feature parity](Docs/FEATURE_PARITY.md)
+- [Vendor database](Docs/VENDOR_DATABASE.md) and [manufacturer logos](Docs/VENDOR_LOGOS.md)
+- [Automatic updates](Docs/UPDATES.md)
 - [Distribution, sandbox, signing](Docs/DISTRIBUTION.md)
 - [Maintainer guide](Docs/MAINTAINERS.md)
 - [Contributing](CONTRIBUTING.md)
@@ -130,29 +135,28 @@ CREATE_DMG=1 ./Scripts/package-release.sh
 - [Design](DESIGN.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-## OUI vendor data
+## Vendor data and logos
 
-A small verified sample OUI table is bundled (compact CSV). Import a larger IEEE MA-L / assignment CSV from **Settings → Data → Vendor database**, or:
+The complete public IEEE lists (54,471 prefixes) come with the app, and lookups happen on your Mac. **Settings → Vendor Database** updates them from IEEE, imports a CSV, or restores the bundled copy. A failed update leaves the current list in use. See [Vendor database](Docs/VENDOR_DATABASE.md).
 
-```bash
-./Scripts/download-oui.sh
-```
+Logos for 109 manufacturers identify who made a network adapter. They are trademarks of their owners and do not mean that a company endorses this app. Other manufacturers get a neutral icon. See [Manufacturer logos](Docs/VENDOR_LOGOS.md).
 
-Imported data is stored under Application Support and kept if a later import fails. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before redistributing large IEEE datasets. Nothing uploads your network data.
+## Updates
+
+Release builds ask once whether they may check for updates. A check reads one public file and sends nothing about you or your network. Updates must carry a valid signature and never interrupt a scan. Versions up to 0.1.2 cannot update themselves, so install 0.3.0 by hand. See [Automatic updates](Docs/UPDATES.md).
 
 ## Screenshots
 
-Captured from the real app UI with `--demo-ui` (fictional TEST-NET-3 hosts). They illustrate layout and actions only — not accessibility sign-off or authorized live-network testing.
+All of them show the real app with `--demo-ui`: fictional devices on a reserved documentation network.
 
-![Selected host inspector with remote actions](Docs/assets/02-inspector-actions.png)
+| | |
+|---|---|
+| ![Main window in dark mode](Docs/assets/04-main-dark.png) Dark mode | ![Offline devices only, with the reason in the inspector](Docs/assets/05-offline-filter.png) Offline devices, with the reason |
+| ![Devices filtered by vendor](Docs/assets/06-vendor-filter.png) Filtered by vendor | ![Favorites in dark mode](Docs/assets/03-favorites-dark.png) Favorites |
+| ![Inspector with actions and manufacturer](Docs/assets/02-inspector-actions.png) Inspector | ![Disk image window](Docs/assets/09-disk-image.png) Drag to install |
+| ![Update settings](Docs/assets/07-settings-updates.png) Update settings | ![Vendor database settings](Docs/assets/08-settings-vendor-database.png) Vendor database settings |
 
-<p align="center"><em>Inspector: suggested actions first, then details and favorite notes. Demo data.</em></p>
-
-![Favorites filter in dark appearance](Docs/assets/03-favorites-dark.png)
-
-<p align="center"><em>Favorites filter in dark appearance with adaptive status colors. Demo data.</em></p>
-
-Regenerate locally (no network probes):
+Regenerate them, without any network probes:
 
 ```bash
 ./Scripts/export-demo-screenshots.sh
@@ -162,7 +166,7 @@ GitHub social preview: [`Docs/assets/github-social-preview.png`](Docs/assets/git
 
 ## CI
 
-Workflows live in [`.github/workflows/`](.github/workflows/). Tag `v*` releases validate `VERSION`, run tests, package ZIP/DMG, sign and notarize when credentials exist, regenerate checksums on final bytes, and create a **draft** release for a maintainer to publish.
+Workflows live in [`.github/workflows/`](.github/workflows/). `ci.yml` tests and packages every change. A `v*` tag builds a **draft** release. `update-feed.yml` publishes the signed update feed after a release is published. Releases themselves are made with `./Scripts/release.sh`; see the [maintainer guide](Docs/MAINTAINERS.md).
 
 ## License
 

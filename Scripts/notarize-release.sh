@@ -15,6 +15,11 @@ if [[ "${CONFIRM_APPLE_UPLOAD:-}" != "yes" ]]; then
   exit 1
 fi
 
+# A Developer ID build always gets the production update feed.
+# shellcheck source=/dev/null
+source "$ROOT/App/updates.env"
+export UPDATE_FEED_URL UPDATE_PUBLIC_KEY
+
 DIST="${DIST_DIR:-$ROOT/dist}"
 APP="$DIST/OpenLANScanner.app"
 NOTARY_ARGS=(--keychain-profile "$NOTARY_PROFILE")

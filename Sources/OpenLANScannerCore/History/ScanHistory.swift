@@ -10,6 +10,11 @@ public struct ScanHostSnapshot: Hashable, Sendable, Codable, Identifiable {
     public var macAddress: String?
     public var services: [DiscoveredService]
     public var evidenceKinds: [String]
+    /// Saved from 0.3.0. Earlier scans recorded `status == .online` for every device that answered.
+    public var response: ScanResponse?
+    public var lastResponse: Date?
+
+    public var responded: Bool { response.map { $0 == .responded } ?? (status == .online) }
 
     public init(from host: HostRecord) {
         self.ip = host.ip
@@ -19,6 +24,8 @@ public struct ScanHostSnapshot: Hashable, Sendable, Codable, Identifiable {
         self.macAddress = host.macAddress
         self.services = host.services
         self.evidenceKinds = host.evidence.map(\.kind.rawValue)
+        self.response = host.response
+        self.lastResponse = host.lastResponse
     }
 
     public init(
@@ -255,7 +262,7 @@ public enum ScanHistory {
 
     private static func responders(_ snapshot: ScanSnapshot) -> [UInt32: ScanHostSnapshot] {
         Dictionary(
-            snapshot.hosts.filter { $0.status == .online }.map { ($0.ip.rawValue, $0) },
+            snapshot.hosts.filter(\.responded).map { ($0.ip.rawValue, $0) },
             uniquingKeysWith: { first, _ in first }
         )
     }

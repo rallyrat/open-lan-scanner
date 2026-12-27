@@ -60,51 +60,6 @@ final class PersistenceAndVendorTests: XCTestCase {
         XCTAssertEqual(loaded[0].customName, "two")
     }
 
-    func testIEEEAndCompactOUICSVParsing() {
-        let compact = """
-        Assignment,Organization
-        001A2B,"Ayecom Technology Co., Ltd."
-        F0D1A9ABC,Apple Long Prefix Test
-        """
-        let compactParsed = OUIVendorLookup.parseCSV(compact)
-        XCTAssertEqual(compactParsed.format, "compact")
-        XCTAssertEqual(compactParsed.prefixes["001A2B"], "Ayecom Technology Co., Ltd.")
-        XCTAssertEqual(compactParsed.prefixes["F0D1A9ABC"], "Apple Long Prefix Test")
-
-        let ieee = [
-            "Registry,Assignment,Organization Name,Organization Address",
-            "MA-L,001A2B,\"Ayecom Technology Co., Ltd.\",\"Some Address, Taiwan\"",
-            "MA-M,AABBCCD,Example MA-M Org,Address"
-        ].joined(separator: "\n")
-        let ieeeParsed = OUIVendorLookup.parseCSV(ieee)
-        XCTAssertEqual(ieeeParsed.format, "ieee")
-        XCTAssertEqual(ieeeParsed.prefixes["001A2B"], "Ayecom Technology Co., Ltd.")
-        XCTAssertEqual(ieeeParsed.prefixes["AABBCCD"], "Example MA-M Org")
-
-        let lookup = OUIVendorLookup(prefixes: compactParsed.prefixes)
-        XCTAssertEqual(lookup.vendor(forMAC: "00:1a:2b:11:22:33"), "Ayecom Technology Co., Ltd.")
-        // Longest prefix should win when both exist.
-        let both = OUIVendorLookup(prefixes: [
-            "F0D1A9": "Short",
-            "F0D1A9ABC": "Long"
-        ])
-        XCTAssertEqual(both.vendor(forHexPrefix: "F0D1A9ABCDEF"), "Long")
-    }
-
-    func testLocallyAdministeredMACExplanation() {
-        let lookup = OUIVendorLookup(prefixes: ["525400": "QEMU"])
-        // 02:... has LAA bit set
-        let result = lookup.vendor(forMAC: "02:00:00:00:00:01")
-        XCTAssertEqual(result, "Locally administered / randomized MAC")
-    }
-
-    func testLoadDefaultDoesNotTrapWithoutBundleModule() {
-        // Must not touch SwiftPM `Bundle.module` (can fatalError in packaged apps).
-        let lookup = OUIVendorLookup.loadDefault()
-        XCTAssertFalse(lookup.metadata.source.isEmpty)
-        XCTAssertGreaterThan(lookup.metadata.entryCount, 0)
-    }
-
     func testScanHistoryCompareConservative() {
         let older = ScanSnapshot(
             targetExpression: "192.168.1.0/24",
@@ -173,16 +128,4 @@ final class PersistenceAndVendorTests: XCTestCase {
         XCTAssertEqual(loaded.count, 2)
     }
 
-    func testOUIImportKeepsPreviousOnFailure() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ols-oui-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        // Use a temp Application Support substitute by writing via importCSV after planting dest.
-        // Direct parse failure path:
-        let empty = dir.appendingPathComponent("empty.csv")
-        try "not,enough\n".write(to: empty, atomically: true, encoding: .utf8)
-        XCTAssertThrowsError(try OUIVendorLookup.importCSV(from: empty))
-    }
 }

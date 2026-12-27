@@ -1,12 +1,14 @@
 name: Release
 
+# Builds a draft for a pushed tag. Nothing here is published automatically. The supported release path
+# is Scripts/release.sh, which replaces the draft's files with signed and notarized ones.
 on:
   push:
     tags:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -16,11 +18,29 @@ jobs:
   release:
     name: Build & draft release
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
+      - name: Look for an existing release
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Publishing from release.sh also creates the tag. Its files must not be replaced by these.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "::notice::$GITHUB_REF_NAME already has a release, so there is nothing to build."
+            echo "found=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=0" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
+        if: steps.existing.outputs.found == '0'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Parse version from tag
+        if: steps.existing.outputs.found == '0'
         id: ver
         run: |
           TAG="${GITHUB_REF_NAME}"
@@ -33,12 +53,14 @@ jobs:
           fi
 
       - name: Show toolchain
+        if: steps.existing.outputs.found == '0'
         run: |
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
           xcodebuild -version
           swift --version
 
       - name: Import signing certificate (optional)
+        if: steps.existing.outputs.found == '0'
         env:
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -77,18 +99,19 @@ jobs:
           echo "Using signing identity: $IDENTITY"
 
       - name: Run tests
+        if: steps.existing.outputs.found == '0'
         env:
           DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
           BUILD_PATH: /tmp/open-lan-scanner-build
         run: swift test --build-path "$BUILD_PATH"
 
       - name: Build, sign, and notarize
+        if: steps.existing.outputs.found == '0'
         env:
           DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
           BUILD_PATH: /tmp/open-lan-scanner-build
           CREATE_DMG: "1"
           VERSION: ${{ steps.ver.outputs.version }}
-          BUILD_NUMBER: ${{ github.run_number }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
@@ -108,6 +131,7 @@ jobs:
           ls -la dist/OpenLANScanner-*.zip dist/OpenLANScanner-*.dmg
 
       - name: Verify artifacts
+        if: steps.existing.outputs.found == '0'
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
@@ -131,6 +155,7 @@ jobs:
           unzip -l dist/OpenLANScanner-${VERSION}-*.zip | grep -E 'AppIcon.icns|Info.plist|MacOS/OpenLANScanner'
 
       - name: Build release notes
+        if: steps.existing.outputs.found == '0'
         id: notes
         env:
           VERSION: ${{ steps.ver.outputs.version }}
@@ -138,59 +163,36 @@ jobs:
           NOTARIZED: ${{ env.NOTARIZED }}
         run: |
           NOTES="$RUNNER_TEMP/release-notes.md"
-          ARCH_LABEL="$(grep '^ARCH_LABEL=' dist/build-metadata.txt | cut -d= -f2- || echo macos)"
           {
-            echo "## Open LAN Scanner ${VERSION}"
-            echo
-            echo "Architecture label (from binary): \`${ARCH_LABEL}\`"
-            echo
-            if [[ "${SIGNED}" != "1" ]]; then
-              echo "> **Ad-hoc / unsigned build.** Not notarized. Gatekeeper will warn on first launch."
-              echo "> Install by opening the DMG, dragging to Applications, and opening it once. Then use **System Settings → Privacy & Security → Open Anyway**."
-              echo "> Do **not** disable Gatekeeper globally."
-              echo
-            elif [[ "${NOTARIZED}" != "1" ]]; then
-              echo "> **Developer ID signed, not notarized.** Gatekeeper may still warn until notarization credentials are configured."
-              echo "> Missing notarization secrets: \`APPLE_ID\`, \`APPLE_TEAM_ID\`, \`APPLE_APP_SPECIFIC_PASSWORD\`."
-              echo
-            else
-              echo "This build was **Developer ID signed and notarized**."
+            if [[ "${NOTARIZED}" != "1" ]]; then
+              echo "> **Draft for maintainers. Do not publish.** These files are not notarized, so macOS would block them, and they do not check for updates."
+              echo "> Run \`./Scripts/release.sh ${VERSION}\` to replace them with the signed and notarized release."
               echo
             fi
-            echo "### Install"
-            echo
-            echo "1. Download the \`.dmg\` (preferred) or \`.zip\` for your Mac architecture."
-            echo "2. Open the disk image and drag **Open LAN Scanner** to **Applications**."
-            echo "3. On first scan (macOS 15+), allow **Local Network** access when prompted."
+            cat "Docs/releases/${VERSION}.md"
             echo
             echo "### Checksums"
             echo
             echo '```'
             cat dist/SHA256SUMS.txt
             echo '```'
-            echo
-            echo "### Verify"
-            echo
-            echo '```bash'
-            echo "shasum -a 256 -c SHA256SUMS.txt"
-            echo '```'
           } > "$NOTES"
           echo "path=$NOTES" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
+        if: steps.existing.outputs.found == '0'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: Open LAN Scanner ${{ steps.ver.outputs.version }}
           body_path: ${{ steps.notes.outputs.path }}
           # Maintainers review and publish the draft by hand.
           draft: true
-          prerelease: true
+          prerelease: false
           fail_on_unmatched_files: true
           files: |
             dist/OpenLANScanner-*.zip
             dist/OpenLANScanner-*.dmg
             dist/SHA256SUMS.txt
-            dist/build-metadata.txt
 
       - name: Cleanup signing keychain
         if: always()

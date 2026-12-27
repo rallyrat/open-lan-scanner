@@ -100,6 +100,8 @@ You need a paid Apple Developer Program membership.
 
 ### 2. Preflight
 
+`./Scripts/release.sh X.Y.Z` runs this and the next two steps, and publishes the result; see the [maintainer guide](MAINTAINERS.md). The scripts below also work on their own.
+
 ```bash
 export SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 export NOTARY_PROFILE=open-lan-scanner
@@ -111,7 +113,7 @@ This checks tools, version, changelog, entitlements, a clean working tree, the c
 ### 3. Build, notarize, and staple
 
 ```bash
-UNIVERSAL=1 CONFIRM_APPLE_UPLOAD=yes ./Scripts/notarize-release.sh
+CONFIRM_APPLE_UPLOAD=yes ./Scripts/notarize-release.sh
 ```
 
 This uploads the app and the DMG to Apple. It does not publish them. In order, it:
@@ -143,8 +145,10 @@ Then check on a **clean Mac** (or a fresh VM) that has never run the app:
 
 Hardened runtime blocks Apple Events by default. The app needs `com.apple.security.automation.apple-events` to open Terminal for SSH, Ping, and Traceroute. It requests no other hardened-runtime exception.
 
+Sparkle's helper programs are signed one by one, from the inside out. Its XPC services are removed because only sandboxed apps need them.
+
 Mac App Store distribution would require revisiting Sandbox and may lose neighbor-table features; not targeted for v1.
 
 ## Privacy
 
-No telemetry. Scan results and favorites stay on-device. OUI dataset updates only when the user runs the documented download script or in-app update action.
+No telemetry. Scan results and favorites stay on-device. The vendor database is updated only when the user asks. Update checks need permission and send no information about the user or network.

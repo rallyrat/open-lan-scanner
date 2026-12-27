@@ -6,7 +6,7 @@ import Foundation
 /// so an autosized width can never leak into the next launch.
 public struct ResultsTableLayout: Equatable, Sendable {
     public enum Column: String, CaseIterable, Sendable {
-        case hostname, ip, mac, status, services, latency, vendor
+        case hostname, ip, status, vendor, mac, services, latency
 
         public var title: String {
             switch self {
@@ -22,25 +22,25 @@ public struct ResultsTableLayout: Equatable, Sendable {
 
         public var defaultWidth: Double {
             switch self {
-            case .hostname: return 170
-            case .ip: return 112
-            case .mac: return 136
-            case .status: return 112
+            case .hostname: return 190
+            case .ip: return 106
+            case .mac: return 130
+            case .status: return 98
             case .services: return 130
             case .latency: return 80
-            case .vendor: return 150
+            case .vendor: return 146
             }
         }
 
         public var minimumWidth: Double {
             switch self {
-            case .hostname: return 120
+            case .hostname: return 150
             case .ip: return 100
             case .mac: return 120
-            case .status: return 104
-            case .services: return 90
+            case .status: return 92
+            case .services: return 80
             case .latency: return 74
-            case .vendor: return 90
+            case .vendor: return 110
             }
         }
 
@@ -58,7 +58,7 @@ public struct ResultsTableLayout: Equatable, Sendable {
     public private(set) var userWidths: [Column: Double]
 
     public static let standard = ResultsTableLayout(
-        order: Column.allCases, hidden: [.vendor], userWidths: [:]
+        order: Column.allCases, hidden: [], userWidths: [:]
     )
 
     public init(order: [Column], hidden: Set<Column>, userWidths: [Column: Double]) {
@@ -90,7 +90,8 @@ public struct ResultsTableLayout: Equatable, Sendable {
     }
 
     /// Widths for the visible columns given the space they may occupy. Spare width goes to
-    /// Name and Services unless the user sized them; a shortage shrinks those two first.
+    /// Name and Services unless the user sized them; a shortage shrinks those two first,
+    /// then the other columns, each down to its minimum.
     public func fittedWidths(available: Double) -> [Column: Double] {
         let visible = visibleColumns
         var widths = Dictionary(uniqueKeysWithValues: visible.map { ($0, userWidths[$0] ?? $0.defaultWidth) })
@@ -104,6 +105,14 @@ public struct ResultsTableLayout: Equatable, Sendable {
             let next = min(max((current + share).rounded(.down), column.minimumWidth), Self.maximumWidth)
             widths[column] = next
             remaining -= next - current
+        }
+        let rigid = visible.filter { !$0.isFlexible && userWidths[$0] == nil }
+        let slack = rigid.reduce(0) { $0 + $1.defaultWidth - $1.minimumWidth }
+        if remaining < 0, slack > 0 {
+            let part = min(1, -remaining / slack)
+            for column in rigid {
+                widths[column] = (column.defaultWidth - part * (column.defaultWidth - column.minimumWidth)).rounded(.down)
+            }
         }
         return widths
     }

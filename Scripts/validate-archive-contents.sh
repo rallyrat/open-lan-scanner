@@ -6,6 +6,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="${1:-$ROOT/dist}"
 
 fail() { echo "error: $*" >&2; exit 1; }
+# Without these the app runs, but shows no manufacturers, no logos, or never updates.
+REQUIRED=(MacOS/OpenLANScanner Info.plist Resources/AppIcon.icns Resources/OUI/vendors.tsv
+  Resources/VendorLogos/logos.json Resources/THIRD_PARTY_NOTICES.md Frameworks/Sparkle.framework/Versions/B/Sparkle
+  Frameworks/Sparkle.framework/Versions/B/Autoupdate)
 
 shopt -s nullglob
 zips=("$DIST"/OpenLANScanner-*.zip)
@@ -19,9 +23,9 @@ for zip in "${zips[@]}"; do
     echo "$listing" | grep -E '(^|/)(\._|__MACOSX/)' | head -40 >&2
     fail "AppleDouble / __MACOSX entries found in $(basename "$zip")"
   fi
-  echo "$listing" | grep -q 'Contents/MacOS/OpenLANScanner' || fail "missing MacOS binary in zip"
-  echo "$listing" | grep -q 'Contents/Info.plist' || fail "missing Info.plist in zip"
-  echo "$listing" | grep -q 'Contents/Resources/AppIcon.icns' || fail "missing AppIcon.icns in zip"
+  for item in "${REQUIRED[@]}"; do
+    grep -q "OpenLANScanner.app/Contents/$item\$" <<<"$listing" || fail "missing $item in zip"
+  done
   echo "    zip content OK"
 done
 
@@ -35,6 +39,8 @@ if ((${#dmgs[@]} > 0)); then
     hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mnt" >/dev/null
     test -d "$mnt/OpenLANScanner.app" || fail "DMG missing OpenLANScanner.app"
     test -x "$mnt/OpenLANScanner.app/Contents/MacOS/OpenLANScanner" || fail "DMG app not executable"
+    for item in "${REQUIRED[@]}"; do test -s "$mnt/OpenLANScanner.app/Contents/$item" || fail "missing $item in DMG"; done
+    codesign --verify --deep --strict "$mnt/OpenLANScanner.app" || fail "DMG app signature is broken"
     [[ "$(readlink "$mnt/Applications")" == "/Applications" ]] || fail "DMG missing Applications link"
     for item in .DS_Store .background.tiff .VolumeIcon.icns; do
       test -s "$mnt/$item" || fail "DMG window layout incomplete: $item"

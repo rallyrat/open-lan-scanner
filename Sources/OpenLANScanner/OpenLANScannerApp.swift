@@ -9,6 +9,9 @@ struct OpenLANScannerApp: App {
     // Demo launches get an isolated model. The person's own data is never opened, even briefly.
     @State private var model = DemoScreenshotLaunchOptions.isDemoUI
         ? DemoScreenshotCatalog.makeModel() : ScanSessionViewModel()
+    @State private var updates = UpdateController(
+        isEnabled: !DemoScreenshotLaunchOptions.isDemoUI || DemoScreenshotLaunchOptions.testsUpdates
+    )
     @State private var didStartDemoExport = false
 
     var body: some Scene {
@@ -16,11 +19,18 @@ struct OpenLANScannerApp: App {
             ContentView(model: model)
                 .frame(minWidth: OLSTheme.windowMinWidth, minHeight: OLSTheme.windowMinHeight)
                 .tint(OLSTheme.accent)
-                .onAppear(perform: startDemoExportIfNeeded)
+                .onAppear {
+                    updates.isScanning = { [model] in model.isScanning }
+                    startDemoExportIfNeeded()
+                }
+                .onChange(of: model.isScanning) { _, scanning in if !scanning { updates.scanDidEnd() } }
         }
         .defaultSize(width: OLSTheme.windowDefaultWidth, height: OLSTheme.windowDefaultHeight)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updates.checkForUpdates() }.disabled(!updates.canCheck)
+            }
             CommandGroup(after: .pasteboard) {
                 Button("Copy IP Addresses") { model.copySelectedIPs() }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
@@ -31,8 +41,14 @@ struct OpenLANScannerApp: App {
                     .keyboardShortcut("f", modifiers: .command)
             }
             CommandGroup(before: .toolbar) {
-                FilterToggles(model: model)
-                Button("Clear Filters") { model.clearFilters() }
+                Picker("Status", selection: $model.filter.status) {
+                    Text("All Devices").tag(HostReachability?.none)
+                    Text("Online").tag(Optional(HostReachability.online))
+                    Text("Offline").tag(Optional(HostReachability.offline))
+                    Text("Unknown").tag(Optional(HostReachability.unknown))
+                }
+                Menu("Filter") { FilterChoices(model: model) }
+                Button("Clear All Filters") { model.clearFilters() }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
                     .disabled(!model.filter.isActive)
                 Divider()
@@ -96,7 +112,7 @@ struct OpenLANScannerApp: App {
             }
         }
         Settings {
-            PreferencesView(model: model)
+            PreferencesView(model: model, updates: updates)
         }
     }
 

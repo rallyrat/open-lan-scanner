@@ -1,0 +1,116 @@
+# Which registered organisations may show which logo. Reviewed by hand; see Docs/VENDOR_LOGOS.md.
+#
+#   icon slug | brand name | registered name | registered name | ...
+#
+# Registered names are written as the IEEE lists them. Capitals, punctuation, and endings such as
+# "Inc." or "Co., Ltd." are ignored when matching. Nothing else is: a name that is not listed here
+# gets the generic icon. A leading ~ marks a spelling that the current IEEE lists do not contain.
+abb | ABB | ABB | ABB S.p.A. | ABB Oy Drives | ABB Oy / Medium Voltage Products | ABB Switzerland Ltd | ABB Robotics | ABB Inc/Totalflow
+acer | Acer | Acer Incorporated | Acer Inc. | ACER TECHNOLOGIES CORP. | Acer Computer(Shanghai) Limited. | Acer Connect
+adafruit | Adafruit | Adafruit
+amd | AMD | AMD | ~Advanced Micro Devices, Inc.
+apple | Apple | Apple, Inc. | ~Apple Computer, Inc.
+arduino | Arduino | ARDUINO AG
+arlo | Arlo | Arlo Technology
+asus | ASUS | ASUSTek COMPUTER INC. | Asus Network Technologies, Inc.
+audi | Audi | AUDI AG
+avm | AVM | AVM GmbH | AVM Audiovisuelles Marketing und Computersysteme GmbH
+fritz | FRITZ! | FRITZ! Technology GmbH
+blackmagicdesign | Blackmagic Design | Blackmagic Design
+bmw | BMW | BMW AG
+bosch | Bosch | Robert Bosch GmbH | Robert Bosch, LLC | Bosch Security Systems | Robert Bosch Smart Home GmbH | Bosch Thermotechnik GmbH | Bosch Rexroth AG | Bosch Access Systems GmbH | Bosch Sicherheitssysteme GmbH
+bose | Bose | Bose Corporation
+cisco | Cisco | Cisco Systems, Inc | Cisco Meraki | Cisco SPVTG
+citrix | Citrix | Citrix Systems, Inc.
+cloudflare | Cloudflare | Cloudflare, Inc.
+coolermaster | Cooler Master | Cooler Master Technology Inc
+corsair | Corsair | Corsair Memory, Inc.
+dell | Dell | Dell Inc. | Dell EMC | Dell Technologies
+dji | DJI | SZ DJI TECHNOLOGY CO.,LTD | DJI BAIWANG TECHNOLOGY CO LTD | SZ DJI Ronin Technology Co., Ltd. | DJI Osmo Technology Co., Ltd.
+epson | Epson | Seiko Epson Corporation
+ericsson | Ericsson | Ericsson AB | Ericsson Group | Ericsson - North America
+espressif | Espressif | Espressif Inc. | Espressif Systems (Singapore) Pte. Ltd
+f5 | F5 | F5 Inc. | ~F5 Networks, Inc.
+fairphone | Fairphone | Fairphone | FairPhone B.V.
+firewalla | Firewalla | FIREWALLA INC
+fitbit | Fitbit | Fitbit, Inc.
+flashforge | Flashforge | FlashForge Corporation
+ford | Ford | Ford Motor Company
+fortinet | Fortinet | Fortinet, Inc.
+framework | Framework | Framework Computer Inc.
+fujifilm | Fujifilm | FUJIFILM Corporation | FUJIFILM Business Innovation Corp. | FUJIFILM Healthcare Corporation
+fujitsu | Fujitsu | FUJITSU LIMITED | Fujitsu Technology Solutions GmbH | Fujitsu Client Computing Limited | Fujitsu Services Ltd
+garmin | Garmin | Garmin International
+google | Google | Google, Inc. | ~Google LLC
+hitachi | Hitachi | Hitachi, Ltd. | Hitachi Industrial Equipment Systems Co.,Ltd | Hitachi Industry & Control Solutions, Ltd.
+honor | Honor | Honor Device Co., Ltd.
+hp | HP | HP Inc. | Hewlett Packard | ~Hewlett-Packard Company
+htc | HTC | HTC Corporation
+huawei | Huawei | HUAWEI TECHNOLOGIES CO.,LTD | Huawei Device Co., Ltd.
+husqvarna | Husqvarna | Husqvarna AB
+ikea | IKEA | IKEA of Sweden AB
+insta360 | Insta360 | Arashi Vision Inc.
+intel | Intel | Intel Corporate | Intel Corporation | Intel Wireless Network Group
+irobot | iRobot | iRobot Corporation
+jbl | JBL | JBL Professional
+junipernetworks | Juniper Networks | Juniper Networks
+keenetic | Keenetic | Keenetic Limited
+kyocera | Kyocera | KYOCERA CORPORATION | KYOCERA Display Corporation | KYOCERA Document Solutions Inc. | Kyocera Wireless Corp.
+lenovo | Lenovo | Lenovo | Lenovo Mobile Communication Technology Ltd. | Lenovo Mobile Communication (Wuhan) Company Limited | Lenovo Information Products (Shenzhen)Co.,Ltd | Lenovo Data Center Group | Lenovo (Beijing) Co., Ltd.
+lg | LG | LG Electronics | LG Electronics (Mobile Communications) | LG Innotek | LG Display | LG Electronics NV | LG Electornics
+linksys | Linksys | Linksys USA, Inc | Cisco-Linksys, LLC | The Linksys Group, Inc. | Linksys Telecom Shenzhen CO., LTD
+mediatek | MediaTek | MediaTek Inc
+meizu | Meizu | MEIZU Technology Co., Ltd.
+meta | Meta | Meta Platforms, Inc. | Facebook Inc | Oculus VR, LLC
+mikrotik | MikroTik | Routerboard.com | ~Mikrotikls SIA
+motorola | Motorola | Motorola Mobility LLC, a Lenovo Company | Motorola Solutions Inc. | MOTOROLA | Motorola (Wuhan) Mobility Technologies Communication Co., Ltd. | MOTOROLA SOLUTIONS MALAYSIA SDN. BHD.
+msi | MSI | Micro-Star INTL CO., LTD. | MICRO-STAR INTERNATIONAL CO., LTD. | Micro-Star INT'L CO., LTD | MSI Technology GmbH
+nec | NEC | NEC Corporation | NEC Platforms, Ltd. | NEC Personal Computers, Ltd. | NEC AMERICA, INC.
+netapp | NetApp | NetApp
+netgear | NETGEAR | NETGEAR
+nikon | Nikon | NIKON CORPORATION
+nokia | Nokia | Nokia | Nokia Corporation | Nokia Danmark A/S | Nokia Solutions and Networks GmbH & Co. KG | Nokia Shanghai Bell Co., Ltd. | Nokia Solutions and Networks India Private Limited | Nokia Solutions (Shanghai) Co.,Ltd. | Nokia Bell Labs
+nutanix | Nutanix | Nutanix
+nvidia | NVIDIA | NVIDIA Corporation
+nzxt | NZXT | NZXT Corp. Ltd.
+oneplus | OnePlus | OnePlus Technology (Shenzhen) Co., Ltd | OnePlus Tech (Shenzhen) Ltd | OnePlus Electronics (Shenzhen) Co., Ltd.
+openwrt | OpenWrt | OpenWrt
+oppo | OPPO | GUANGDONG OPPO MOBILE TELECOMMUNICATIONS CORP.,LTD | OPPO Digital, Inc.
+panasonic | Panasonic | Panasonic Corporation AVC Networks Company | Panasonic Automotive Systems Co.,Ltd | Panasonic Appliances Company | Panasonic Mobile Communications Co.,Ltd. | Panasonic Connect Co., Ltd. | Panasonic Communications Co., Ltd. | Panasonic Europe Ltd. | Panasonic Electric Works Co., Ltd. | Panasonic Entertainment & Communication Co., Ltd. | ~Panasonic Corporation
+peloton | Peloton | Peloton Interactive, Inc
+porsche | Porsche | Dr. Ing. h.c. F. Porsche AG | Porsche Cars North America
+proxmox | Proxmox | Proxmox Server Solutions GmbH
+qnap | QNAP | QNAP Systems, Inc.
+qualcomm | Qualcomm | Qualcomm Inc. | QUALCOMM Incorporated
+raspberrypi | Raspberry Pi | Raspberry Pi (Trading) Ltd | Raspberry Pi Trading Ltd | Raspberry Pi Foundation
+razer | Razer | Razer Inc
+ring | Ring | Ring LLC
+rockwellautomation | Rockwell Automation | Rockwell Automation
+roku | Roku | Roku, Inc
+samsung | Samsung | Samsung Electronics Co.,Ltd | SAMSUNG ELECTRO-MECHANICS(THAILAND) | SAMSUNG ELECTRO MECHANICS CO., LTD. | Samsung Electronics Co., Ltd. ARTIK | Samsung Electronics Co., Ltd., Memory Division | Samsung Semiconductor Inc.
+schneiderelectric | Schneider Electric | Schneider Electric | Schneider Electric Motion USA | Schneider Electric USA | APC by Schneider Electric
+seagate | Seagate | Seagate Technology | Seagate Cloud Systems Inc
+sennheiser | Sennheiser | Sennheiser electronic GmbH & Co. KG
+shelly | Shelly | Shelly Europe LTD | ~Allterco Robotics EOOD
+siemens | Siemens | Siemens AG | Siemens Industrial Automation Products Ltd., Chengdu | Siemens Industry, Inc. | Siemens AG Austria | Siemens Industry Software Inc. | Siemens Canada
+smartthings | SmartThings | SmartThings, Inc.
+sonicwall | SonicWall | SonicWall
+sonos | Sonos | Sonos, Inc.
+sony | Sony | Sony Corporation | Sony Interactive Entertainment Inc. | Sony Home Entertainment&Sound Products Inc | SONY Visual Products Inc. | Sony Video & Sound Products Inc. | Sony Imaging Products & Solutions Inc. | Sony Computer Entertainment America
+steelseries | SteelSeries | SteelSeries ApS
+supermicro | Supermicro | Super Micro Computer, Inc.
+synology | Synology | Synology Incorporated
+tado | tado° | tado GmbH
+tesla | Tesla | Tesla,Inc.
+toshiba | Toshiba | Toshiba | Toshiba Corp. | Toshiba TEC Corporation Inc | TOSHIBA CLIENT SOLUTIONS CO., LTD.
+tplink | TP-Link | TP-LINK TECHNOLOGIES CO.,LTD. | TP-Link Systems Inc.
+trimble | Trimble | Trimble | TRIMBLE EUROPE BV
+ubiquiti | Ubiquiti | Ubiquiti Inc | ~Ubiquiti Networks Inc.
+valve | Valve | Valve Corporation
+vivint | Vivint | Vivint Wireless Inc. | Vivint Smart Home | Vivint Inc
+vivo | vivo | vivo Mobile Communication Co., Ltd.
+vmware | VMware | VMware, Inc.
+wacom | Wacom | Wacom Co.,Ltd.
+wyze | Wyze | Wyze Labs Inc
+xiaomi | Xiaomi | Xiaomi Communications Co Ltd | Beijing Xiaomi Mobile Software Co., Ltd | Beijing Xiaomi Electronics Co.,Ltd | XIAOMI Electronics,CO.,LTD | Xiaomi EV Technology Co., Ltd.
+zebratechnologies | Zebra Technologies | Zebra Technologies Inc. | Zebra Technologies Corp.

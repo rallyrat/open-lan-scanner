@@ -4,12 +4,12 @@ import XCTest
 final class ResultsTableLayoutTests: XCTestCase {
     func testSpareWidthGoesToNameAndServices() {
         let layout = ResultsTableLayout.standard
-        let widths = layout.fittedWidths(available: 1400)
-        XCTAssertEqual(widths.values.reduce(0, +), 1400, accuracy: 2)
+        let widths = layout.fittedWidths(available: 1600)
+        XCTAssertEqual(widths.values.reduce(0, +), 1600, accuracy: 2)
         XCTAssertGreaterThan(widths[.hostname]!, 300)
         XCTAssertGreaterThan(widths[.services]!, 300)
         XCTAssertEqual(widths[.latency], ResultsTableLayout.Column.latency.defaultWidth)
-        XCTAssertNil(widths[.vendor])
+        XCTAssertEqual(widths[.vendor], ResultsTableLayout.Column.vendor.defaultWidth)
     }
 
     func testNarrowWindowNeverGoesBelowMinimums() {
@@ -18,17 +18,24 @@ final class ResultsTableLayoutTests: XCTestCase {
         }
     }
 
+    func testOtherColumnsShrinkBeforeOneIsCutOff() {
+        // The default window with the inspector open leaves about this much for the columns.
+        let widths = ResultsTableLayout.standard.fittedWidths(available: 730)
+        XCTAssertLessThanOrEqual(widths.values.reduce(0, +), 730)
+        for (column, width) in widths { XCTAssertGreaterThanOrEqual(width, column.minimumWidth) }
+    }
+
     func testUserWidthIsKeptAndOtherFlexibleColumnFills() {
         var layout = ResultsTableLayout.standard
         layout.setUserWidth(260, for: .hostname)
         let widths = layout.fittedWidths(available: 1400)
         XCTAssertEqual(widths[.hostname], 260)
-        XCTAssertGreaterThan(widths[.services]!, 500)
+        XCTAssertGreaterThan(widths[.services]!, 350)
     }
 
     func testRoundTripAndHostileInput() throws {
         var layout = ResultsTableLayout.standard
-        layout.setVisible(.vendor, true)
+        layout.setVisible(.vendor, false)
         layout.setVisible(.hostname, false)
         layout.setOrder([.ip, .hostname])
         layout.setUserWidth(5, for: .ip)

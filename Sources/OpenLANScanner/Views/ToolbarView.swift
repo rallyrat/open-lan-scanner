@@ -132,65 +132,167 @@ struct RangeCommands: View {
 @MainActor
 struct ResultsBar: View {
     @Bindable var model: ScanSessionViewModel
-    let counts: ResultCounts
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: OLSTheme.controlGap) {
-            Menu {
-                FilterToggles(model: model)
-                Divider()
-                Button("Clear Filters") { model.clearFilters() }
-                    .disabled(!model.filter.isActive)
-            } label: {
-                Label(
-                    model.filter.label,
-                    systemImage: model.filter.isActive
-                        ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
+        VStack(alignment: .leading, spacing: OLSTheme.controlGap) {
+            HStack(spacing: OLSTheme.controlGap) {
+                statusPicker
+                Menu {
+                    FilterChoices(model: model)
+                } label: {
+                    Label("Filter", systemImage: model.filter.criteria.isEmpty
+                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .menuStyle(.button)
+                .fixedSize()
+                .help("Filter by response, favorite, vendor, type, hostname, or MAC address")
+                .accessibilityValue(model.filter.accessibilityDescription)
+
+                Spacer(minLength: OLSTheme.controlGap)
+
+                SearchField(
+                    text: $model.filter.searchText,
+                    prompt: "Name, IP, MAC, vendor",
+                    accessibilityLabel: "Search results",
+                    focusRequests: model.searchFocusRequests,
+                    suggestions: { query in vendorSuggestions(query) },
+                    onChooseSuggestion: { model.filter.searchText = ""; model.filter.vendor = $0 }
                 )
-                .labelStyle(.titleAndIcon)
+                .frame(minWidth: 130, idealWidth: 210, maxWidth: 230)
+                .help("Search name, IP, MAC, vendor, or service (⌘F)")
             }
-            .menuStyle(.button)
-            .fixedSize()
-            .help("Choose which devices are shown")
-            .accessibilityLabel("Filter")
-            .accessibilityValue(model.filter.accessibilityDescription)
-
-            if model.filter.isActive {
-                Button("Clear") { model.clearFilters() }
-                    .help("Clear filters and search (⇧⌘K)")
-                    .accessibilityLabel("Clear filters and search")
-            }
-
-            Text(counts.summary)
-                .font(.callout)
-                .monospacedDigit()
-                .foregroundStyle(OLSTheme.mutedText)
-                .lineLimit(1)
-                .help(counts.hidden > 0 ? "\(counts.hidden) hidden by filters or search" : "Nothing is hidden")
-
-            Spacer(minLength: OLSTheme.controlGap)
-
-            SearchField(
-                text: $model.filter.searchText,
-                prompt: "Name, IP, MAC, service",
-                accessibilityLabel: "Search results",
-                focusRequests: model.searchFocusRequests
-            )
-            .frame(minWidth: 130, idealWidth: 210, maxWidth: 230)
-            .help("Search name, IP, MAC, vendor, or service (⌘F)")
+            if model.filter.isActive { activeFilters }
         }
         .padding(.horizontal, OLSTheme.contentInset)
         .padding(.bottom, 10)
     }
+
+    private var statusPicker: some View {
+        Picker("Status", selection: $model.filter.status) {
+            Text("All \(model.counts.total)").tag(HostReachability?.none)
+            ForEach([HostReachability.online, .offline, .unknown], id: \.self) { status in
+                Text("\(status.displayLabel) \(model.counts.count(status))").tag(Optional(status))
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        // Keeps its old color when the appearance changes live, like the pop-up buttons above.
+        .id(colorScheme)
+        .fixedSize()
+        .help("Show devices by status")
+        .accessibilityLabel("Show devices by status")
+    }
+
+    /// What is narrowing the list, each part removable on its own.
+    private var activeFilters: some View {
+        HStack(spacing: OLSTheme.controlGap) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(model.filter.criteria) { criterion in
+                        Button { model.filter = criterion.remaining } label: {
+                            HStack(spacing: 4) {
+                                Text(criterion.label)
+                                Image(systemName: "xmark").font(.caption2.weight(.bold)).accessibilityHidden(true)
+                            }
+                            .font(.callout)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(OLSTheme.accent.opacity(0.14), in: Capsule())
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(OLSTheme.accent)
+                        .help("Remove this filter")
+                        .accessibilityLabel("Remove filter: \(criterion.label)")
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .frame(height: 24)
+
+            Text("Showing \(model.filteredHosts.count.formatted()) of \(model.counts.total.formatted()) devices")
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(OLSTheme.mutedText)
+                .fixedSize()
+            Button("Clear All Filters") { model.clearFilters() }
+                .fixedSize()
+                .help("Show every device and clear the search (⇧⌘K)")
+        }
+    }
+
+    private func vendorSuggestions(_ query: String) -> [SearchField.Suggestion] {
+        guard query.count >= 2 else { return [] }
+        return model.counts.vendors
+            .filter { $0.value.localizedCaseInsensitiveContains(query) }
+            .prefix(6)
+            .map { vendor in
+                SearchField.Suggestion(
+                    title: vendor.value, detail: vendor.count == 1 ? "1 device" : "\(vendor.count) devices",
+                    image: model.iconAppearance.showLogos
+                        ? VendorMark(label: vendor.value).image(fitting: NSSize(width: 26, height: 16), appearance: model.iconAppearance) : nil
+                )
+            }
+    }
 }
 
-/// Filter switches, shared by the results bar and the View menu.
+/// Every filter except status, with counts. Shared by the results bar and the View menu.
 @MainActor
-struct FilterToggles: View {
+struct FilterChoices: View {
     @Bindable var model: ScanSessionViewModel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Toggle("Responded Only", isOn: $model.filter.respondedOnly)
-        Toggle("Favorites Only", isOn: $model.filter.favoritesOnly)
+        let counts = model.counts
+        choice("Responded", counts.responded, \.responded, true)
+        choice("No Response", counts.total - counts.responded, \.responded, false)
+        Toggle("Favorites (\(counts.favorites))", isOn: $model.filter.favoritesOnly)
+        Divider()
+        Menu("Vendor") {
+            ForEach(counts.vendors) { vendor in
+                Toggle(isOn: selection(\.vendor, vendor.value)) {
+                    Label {
+                        Text("\(vendor.value) (\(vendor.count))")
+                    } icon: {
+                        if model.iconAppearance.showLogos,
+                           let image = VendorMark(label: vendor.value)
+                            .image(fitting: NSSize(width: 18, height: 14), appearance: model.iconAppearance, dark: colorScheme == .dark) {
+                            Image(nsImage: image)
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(counts.vendors.isEmpty)
+        Menu("Device Type") {
+            ForEach(counts.categories) { category in
+                Toggle(isOn: selection(\.category, category.value)) {
+                    Label("\(category.value.label) (\(category.count))", systemImage: category.value.symbol)
+                }
+            }
+        }
+        .disabled(counts.categories.isEmpty)
+        Divider()
+        choice("With Hostname", counts.withHostname, \.hasHostname, true)
+        choice("Without Hostname", counts.total - counts.withHostname, \.hasHostname, false)
+        choice("Known MAC Address", counts.withMAC, \.hasMAC, true)
+        choice("Unknown MAC Address", counts.total - counts.withMAC, \.hasMAC, false)
+        Divider()
+        Button("Clear All Filters") { model.clearFilters() }.disabled(!model.filter.isActive)
+    }
+
+    private func choice(_ title: String, _ count: Int, _ path: WritableKeyPath<HostFilter, Bool?>, _ value: Bool) -> some View {
+        Toggle("\(title) (\(count))", isOn: selection(path, value))
+    }
+
+    /// On while the filter holds this value. Choosing it again removes the criterion.
+    private func selection<Value: Equatable>(_ path: WritableKeyPath<HostFilter, Value?>, _ value: Value) -> Binding<Bool> {
+        Binding(
+            get: { model.filter[keyPath: path] == value },
+            set: { model.filter[keyPath: path] = $0 ? value : nil }
+        )
     }
 }

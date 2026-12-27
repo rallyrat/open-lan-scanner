@@ -19,9 +19,9 @@ final class DisplayLabelTests: XCTestCase {
     }
 
     func testReachabilityLabelsStayUserFacing() {
-        XCTAssertEqual(HostReachability.online.displayLabel, "Responded")
-        XCTAssertEqual(HostReachability.unknown.displayLabel, "No response")
-        XCTAssertEqual(HostReachability.offline.displayLabel, "No response")
+        XCTAssertEqual(HostReachability.allCases.map(\.displayLabel), ["Unknown", "Online", "Offline", "Scanning"])
+        XCTAssertEqual(ScanResponse.responded.displayLabel, "Responded")
+        XCTAssertEqual(ScanResponse.noResponse.displayLabel, "No response")
     }
 
     func testDisplayNamePrefersFriendlyHostnameOverIP() {

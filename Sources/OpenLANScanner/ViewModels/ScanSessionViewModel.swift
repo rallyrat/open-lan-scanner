@@ -23,14 +23,22 @@ final class ScanSessionViewModel {
     /// Incremented when a control should take keyboard focus.
     private(set) var rangeFocusRequests = 0
     private(set) var searchFocusRequests = 0
-    /// Current table filter. Changing it never alters the startup preference.
-    var filter: HostFilter
-    /// Startup preference: begin each launch with "Responded only".
-    /// Uses the pre-0.2.0 filter key, so an existing choice carries over.
-    var startWithRespondedOnly: Bool {
-        didSet { defaults.set(startWithRespondedOnly, forKey: "ols.filter.onlineOnly") }
+    /// Current table filter. Saved without its search text, for "Last used filters".
+    var filter: HostFilter {
+        didSet {
+            derived = nil
+            if filter.criteria != oldValue.criteria, let data = try? JSONEncoder().encode(filter) {
+                defaults.set(data, forKey: "ols.filter.last")
+            }
+        }
     }
-    var hosts: [HostRecord] = []
+    /// The view each launch begins with.
+    var startupFilter: StartupFilter {
+        didSet { defaults.set(startupFilter.rawValue, forKey: "ols.filter.startup") }
+    }
+    var hosts: [HostRecord] = [] { didSet { derived = nil } }
+    /// Filtered rows and counts, worked out once per change however often views ask.
+    @ObservationIgnored private var derived: (visible: [HostRecord], counts: ResultCounts)?
     var selectedHostID: String?
     var progress = ScanProgress()
     var isScanning = false
@@ -54,7 +62,12 @@ final class ScanSessionViewModel {
     var historyRetention: Int {
         didSet { defaults.set(historyRetention, forKey: "ols.history.retention") }
     }
-    var vendorLookup: OUIVendorLookup
+    let vendorDatabase: VendorDatabaseModel
+    var iconAppearance: IconAppearance {
+        didSet { iconAppearance.save(to: defaults) }
+    }
+    /// When the results on screen were gathered.
+    private(set) var resultsDate: Date?
     /// Compact results-table density (persisted).
     var compactTableDensity: Bool {
         didSet { defaults.set(compactTableDensity, forKey: "ols.table.compact") }
@@ -100,21 +113,30 @@ final class ScanSessionViewModel {
     private var activeGeneration: UUID?
     private var scanConsumerTask: Task<Void, Never>?
     private var hasCompletedScan = false
+    private var classifications: [String: DeviceClassification] = [:]
+    private let classificationStore: DeviceClassificationStore
     /// Target of the running scan. The field stays editable, so history must not read it later.
     private(set) var activeTarget = ""
     /// True only for the mock-backed model created by `--demo-ui` / `OLS_DEMO_UI=1`.
     let isDemo: Bool
 
     init(
-        engine: ScanEngine = ScanEngine(),
+        engine: ScanEngine? = nil,
         interfaceEnumerator: InterfaceEnumerating = SystemInterfaceEnumerator(),
         favoritesStore: FavoritesStoring? = nil,
         preferencesStore: PreferencesStoring? = nil,
         historyStore: ScanHistoryStoring? = nil,
+        classificationStore: DeviceClassificationStore? = nil,
+        vendorDatabase: VendorDatabaseModel? = nil,
         defaults: UserDefaults = .standard,
         isDemo: Bool = false
     ) {
-        self.engine = engine
+        let vendorDatabase = vendorDatabase ?? VendorDatabaseModel(store: try? VendorStore.standard())
+        self.vendorDatabase = vendorDatabase
+        self.engine = engine ?? ScanEngine(dependencies: .production(vendors: vendorDatabase.directory))
+        self.classificationStore = classificationStore
+            ?? (try? DeviceClassificationStore.applicationSupport())
+            ?? DeviceClassificationStore(fileURL: nil)
         self.interfaceEnumerator = interfaceEnumerator
         self.defaults = defaults
         self.isDemo = isDemo
@@ -129,9 +151,11 @@ final class ScanSessionViewModel {
             ?? (try? FileScanHistoryStore.applicationSupportStore(retentionLimit: Self.maxHistoryRetention))
             ?? InMemoryScanHistoryStore(retentionLimit: Self.maxHistoryRetention)
 
-        let respondedOnly = defaults.object(forKey: "ols.filter.onlineOnly") as? Bool ?? true
-        startWithRespondedOnly = respondedOnly
-        filter = HostFilter(respondedOnly: respondedOnly)
+        let startup = Self.savedStartupFilter(defaults)
+        startupFilter = startup
+        let lastUsed = defaults.data(forKey: "ols.filter.last").flatMap { try? JSONDecoder().decode(HostFilter.self, from: $0) }
+        filter = startup.filter(lastUsed: lastUsed ?? .showAll)
+        iconAppearance = IconAppearance.load(from: defaults)
         let savedRetention = defaults.object(forKey: "ols.history.retention") as? Int ?? 50
         historyRetention = min(Self.maxHistoryRetention, max(5, savedRetention))
         compactTableDensity = defaults.bool(forKey: "ols.table.compact")
@@ -139,21 +163,37 @@ final class ScanSessionViewModel {
         sortColumn = defaults.string(forKey: "ols.sort.column") ?? "hostname"
         sortAscending = defaults.object(forKey: "ols.sort.ascending") as? Bool ?? true
 
-        // Load OUI once (property no longer defaults to a second parse).
-        vendorLookup = .loadDefault()
         refreshInterfaces(selectPreferred: true)
         reloadFavorites()
         reloadHistory()
+        reloadClassifications()
+        vendorDatabase.onChange = { [weak self] in self?.refreshVendors() }
+        vendorDatabase.load()
+    }
+
+    /// Before 0.3.0 the only choice was a switch for "Responded only".
+    private static func savedStartupFilter(_ defaults: UserDefaults) -> StartupFilter {
+        if let saved = defaults.string(forKey: "ols.filter.startup").flatMap(StartupFilter.init) { return saved }
+        switch defaults.object(forKey: "ols.filter.onlineOnly") as? Bool {
+        case true?: return .responded
+        case false?: return .all
+        case nil: return .lastUsed
+        }
     }
 
     static let maxHistoryRetention = 200
     static let localNetworkDeniedMessage =
         "Local Network access is off. Turn on Open LAN Scanner in System Settings → Privacy & Security → Local Network."
 
-    var vendorDatasetDescription: String {
-        let meta = vendorLookup.metadata
-        let date = meta.importedAt?.formatted(date: .abbreviated, time: .omitted) ?? "bundled"
-        return "\(meta.source) · \(meta.entryCount) assignments · \(meta.format) · \(date)"
+    /// Names manufacturers again after the database changed.
+    private func refreshVendors() {
+        guard preferences.lookupVendors else { return }
+        var updated = hosts
+        for index in updated.indices {
+            guard let mac = updated[index].macAddress else { continue }
+            updated[index].vendor = vendorDatabase.directory.vendor(forMAC: mac)
+        }
+        if updated != hosts { hosts = updated }
     }
 
     var selectedInterface: NetworkInterfaceInfo? {
@@ -176,7 +216,7 @@ final class ScanSessionViewModel {
     var selectedHosts: [HostRecord] {
         let ids = selectedHostIDs.isEmpty ? Set([selectedHostID].compactMap { $0 }) : selectedHostIDs
         guard !ids.isEmpty else { return [] }
-        return filter.apply(to: hosts.filter { ids.contains($0.id) })
+        return tableOrder(filter.apply(to: hosts.filter { ids.contains($0.id) }))
     }
 
     /// Combined subnet expression for all up, non-loopback interfaces.
@@ -184,7 +224,22 @@ final class ScanSessionViewModel {
         interfaces.combinedScanExpression(includeVPN: true)
     }
 
-    var filteredHosts: [HostRecord] { filter.apply(to: hosts) }
+    var filteredHosts: [HostRecord] { results.visible }
+    /// Totals over every result, whatever the filter shows.
+    var counts: ResultCounts { results.counts }
+
+    private var results: (visible: [HostRecord], counts: ResultCounts) {
+        // Read both properties first, so views that only touch the cache still observe them.
+        let (hosts, filter) = (hosts, filter)
+        if let derived { return derived }
+        let fresh = (filter.apply(to: hosts), ResultCounts(hosts))
+        derived = fresh
+        return fresh
+    }
+
+    private func tableOrder(_ rows: [HostRecord]) -> [HostRecord] {
+        ResultsTableView.sorted(rows, column: .init(rawValue: sortColumn) ?? .hostname, ascending: sortAscending)
+    }
 
     /// Show every row. Used by the toolbar, menu command, and empty state alike.
     func clearFilters() {
@@ -196,11 +251,11 @@ final class ScanSessionViewModel {
 
     var emptyState: EmptyStateKind {
         if isScanning { return .scanning }
-        let responded = hosts.contains { $0.status == .online }
+        let responded = hosts.contains { $0.response == .responded }
         if hasCompletedScan, !responded, permissionWarning != nil { return .permissionDenied }
         if !hosts.isEmpty {
             guard filteredHosts.isEmpty else { return .idleWithResults }
-            let onlyHidesSilentRows = !responded && filter == HostFilter(respondedOnly: true)
+            let onlyHidesSilentRows = !responded && filter == HostFilter(responded: true)
             return onlyHidesSilentRows && hasCompletedScan ? .noDevices : .noFilterMatches
         }
         if !interfaces.contains(where: \.isUp) { return isIPv6Only ? .ipv6Only : .noInterface }
@@ -213,7 +268,8 @@ final class ScanSessionViewModel {
         precondition(isDemo)
         hosts = records
         hasCompletedScan = completed
-        let responded = records.filter { $0.status == .online }.count
+        resultsDate = completed ? Date() : nil
+        let responded = records.filter { $0.response == .responded }.count
         progress = ScanProgress(
             completed: completed ? 254 : 0, total: completed ? 254 : 0,
             onlineCount: responded, phase: completed ? .completed : .idle
@@ -350,7 +406,7 @@ final class ScanSessionViewModel {
                 host.ip.dotted,
                 host.displayName,
                 host.macAddress ?? "",
-                host.vendor ?? "",
+                host.vendorLabel ?? "",
                 host.services.map { "\($0.name):\($0.port)" }.joined(separator: " ")
             ].joined(separator: "\t")
         }
@@ -371,9 +427,9 @@ final class ScanSessionViewModel {
     func hosts(for scope: ExportScope) -> [HostRecord] {
         switch scope {
         case .allResults:
-            return hosts
+            return tableOrder(hosts)
         case .filteredResults:
-            return filteredHosts
+            return tableOrder(filteredHosts)
         case .selectedRows:
             return selectedHosts
         }
@@ -383,14 +439,35 @@ final class ScanSessionViewModel {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
         panel.allowsMultipleSelection = false
-        panel.message = "Import an IEEE MA-L CSV or compact Assignment,Organization CSV. Previous valid data is kept if import fails."
+        panel.message = "Choose an IEEE registry CSV, or a CSV with Assignment and Organization columns. Its entries are added to the bundled database."
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        vendorDatabase.importCSV(from: url)
+    }
+
+    // MARK: - Device types
+
+    private func reloadClassifications() {
         do {
-            vendorLookup = try OUIVendorLookup.importCSV(from: url)
-            showAction("Imported \(vendorLookup.metadata.entryCount) OUI assignments from \(url.lastPathComponent)")
+            classifications = try classificationStore.load()
         } catch {
-            errorMessage = "OUI import failed (previous data kept): \(error.localizedDescription)"
+            errorMessage = "Could not load device types: \(error.localizedDescription)"
         }
+    }
+
+    /// Pass nil to go back to the type the app works out.
+    func setClassification(_ classification: DeviceClassification?, for host: HostRecord) {
+        classifications[host.ip.dotted] = nil
+        classifications[DeviceClassificationStore.key(ip: host.ip, macAddress: host.macAddress)] = classification
+        do {
+            try classificationStore.save(classifications)
+        } catch {
+            errorMessage = "Could not save the device type: \(error.localizedDescription)"
+        }
+        for index in hosts.indices { applyClassification(&hosts[index]) }
+    }
+
+    private func applyClassification(_ host: inout HostRecord) {
+        host.classification = DeviceClassificationStore.find(classifications, ip: host.ip, macAddress: host.macAddress)
     }
 
     func toggleFavorite(_ host: HostRecord) {
@@ -462,8 +539,9 @@ final class ScanSessionViewModel {
             interfaceNote: progress.interfaceNote ?? selectedInterface?.menuLabel,
             onlineCount: progress.onlineCount,
             probedCount: progress.total,
-            preferencesSummary: preferencesSummaryLine(),
-            hosts: hosts.map(ScanHostSnapshot.init(from:))
+            preferencesSummary: scanSummary,
+            // Devices listed only from memory were not part of this scan.
+            hosts: hosts.filter { $0.response == .responded || $0.isFavorite }.map(ScanHostSnapshot.init(from:))
         )
         history.insert(snapshot, at: 0)
         if history.count > historyRetention {
@@ -543,6 +621,7 @@ final class ScanSessionViewModel {
         progress.phase = .stopped
         stopElapsed()
         statusMessage = "Scan stopped after \(progress.completed) of \(progress.total) addresses. Not saved to history."
+        settleStoppedScan()
     }
 
     func markRangeEdited() {
@@ -561,8 +640,8 @@ final class ScanSessionViewModel {
         permissionWarning = nil
         actionBanner = nil
         // Selection is kept by address and reappears if the same device responds again.
-        hosts.removeAll()
-        applyFavoritesAsSeeds()
+        hosts = favoriteSeeds()
+        resultsDate = nil
         isScanning = true
         progress = ScanProgress(total: addresses.count, phase: .running)
         statusMessage = "Scanning \(addresses.count) addresses…"
@@ -597,8 +676,11 @@ final class ScanSessionViewModel {
             addresses: addresses,
             preferences: preferences,
             interface: constraint,
-            interfaceNote: note
+            interfaceNote: note,
+            knownAddresses: knownAddresses(in: addresses)
         )
+        scanAddresses = Set(addresses.map(\.rawValue))
+        scanSummary = preferencesSummaryLine()
 
         scanConsumerTask = Task {
             let stream = await engine.scan(configuration: configuration)
@@ -619,6 +701,12 @@ final class ScanSessionViewModel {
                     permissionWarning = Self.localNetworkDeniedMessage
                 }
                 if event.progress.isFinished {
+                    let conclusive = event.progress.phase == .completed && !event.progress.localNetworkDenied
+                    let settled = await assessed(conclusive: conclusive)
+                    // Stopping, or starting another scan, may have happened during the wait.
+                    guard !Task.isCancelled, activeGeneration == event.generation else { break }
+                    hosts = settled
+                    resultsDate = Date()
                     isScanning = false
                     hasCompletedScan = true
                     stopElapsed()
@@ -641,18 +729,71 @@ final class ScanSessionViewModel {
         }
     }
 
+    // MARK: - Device status
+
+    /// Addresses of the latest scan.
+    private var scanAddresses: Set<UInt32> = []
+    /// Discovery settings of the latest scan. Settings can change while it runs.
+    private var scanSummary = ""
+
+    /// Devices worth a look in the neighbor table when they stay silent.
+    private func knownAddresses(in addresses: [IPv4Address]) -> Set<IPv4Address> {
+        let known = Set(favorites.map(\.ip))
+            .union(history.prefix(40).flatMap { $0.hosts.filter(\.responded).map(\.ip) })
+        return known.isEmpty ? [] : known.intersection(addresses)
+    }
+
+    /// Current results with status, last response, and remembered devices worked out from history.
+    private func assessed(conclusive: Bool) async -> [HostRecord] {
+        let scan = DeviceStatusClassifier.CurrentScan(
+            finishedAt: Date(), addresses: scanAddresses,
+            preferencesSummary: scanSummary, isConclusive: conclusive
+        )
+        let (hosts, history, vendors) = (hosts, history, preferences.lookupVendors ? vendorDatabase.directory : nil)
+        let result = await Task.detached(priority: .userInitiated) {
+            DeviceStatusClassifier(scan: scan, hosts: hosts, history: history).classify(hosts).map { host in
+                var host = host
+                if host.vendor == nil, let mac = host.macAddress { host.vendor = vendors?.vendor(forMAC: mac) }
+                return host
+            }
+        }.value
+        return result.map { host in
+            var host = host
+            decorate(&host)
+            return host
+        }
+    }
+
+    private func settleStoppedScan() {
+        let stopped = Date()
+        resultsDate = stopped
+        for index in hosts.indices where hosts[index].status == .scanning {
+            hosts[index].status = .unknown
+            hosts[index].response = .notChecked
+        }
+        Task {
+            let settled = await assessed(conclusive: false)
+            if !isScanning, resultsDate == stopped { hosts = settled }
+        }
+    }
+
+    /// Adds what the user recorded about a device.
+    private func decorate(_ host: inout HostRecord) {
+        if let favorite = favorites.first(where: { $0.ip == host.ip }) {
+            host.isFavorite = true
+            if !favorite.customName.isEmpty { host.customName = favorite.customName }
+            if !favorite.notes.isEmpty { host.notes = favorite.notes }
+            if host.macAddress == nil { host.macAddress = favorite.macAddress }
+        }
+        applyClassification(&host)
+    }
+
     private func upsert(_ host: HostRecord) {
         var merged = host
-        if let favorite = favorites.first(where: { $0.ip == host.ip }) {
-            merged.isFavorite = true
-            merged.customName = favorite.customName.isEmpty ? merged.customName : favorite.customName
-            merged.notes = favorite.notes.isEmpty ? merged.notes : favorite.notes
-            if merged.macAddress == nil {
-                merged.macAddress = favorite.macAddress
-            }
-        }
+        decorate(&merged)
         if let index = hosts.firstIndex(where: { $0.ip == merged.ip }) {
             hosts[index].merge(merged)
+            applyClassification(&hosts[index])
         } else {
             hosts.append(merged)
         }
@@ -672,20 +813,18 @@ final class ScanSessionViewModel {
         }
     }
 
-    private func applyFavoritesAsSeeds() {
-        for favorite in favorites {
+    /// Favorites are listed from the start of a scan, waiting for their turn.
+    private func favoriteSeeds() -> [HostRecord] {
+        favorites.map { favorite in
             var record = HostRecord(
-                ip: favorite.ip,
-                status: .unknown,
-                macAddress: favorite.macAddress,
-                isFavorite: true,
-                customName: favorite.customName,
-                notes: favorite.notes
+                ip: favorite.ip, status: .scanning, macAddress: favorite.macAddress, isFavorite: true,
+                customName: favorite.customName, notes: favorite.notes, response: .pending
             )
-            if let vendorMac = favorite.macAddress {
-                record.vendor = vendorLookup.vendor(forMAC: vendorMac)
+            if preferences.lookupVendors {
+                record.vendor = favorite.macAddress.flatMap(vendorDatabase.directory.vendor(forMAC:))
             }
-            hosts.append(record)
+            applyClassification(&record)
+            return record
         }
     }
 

@@ -8,7 +8,7 @@ Network-savvy Mac users who need a fast, honest LAN inventory: pick an interface
 
 **Precision instrument** — dense, calm utility chrome. No dashboard cards, charts, or onboarding carousels. Hierarchy comes from the toolbar + results table + optional inspector.
 
-Native macOS materials and controls; SF Symbols only. System typography (SF Pro) for OS alignment and Dynamic Type.
+Native macOS materials and controls. SF Symbols, plus manufacturer logos where they identify a vendor. System typography (SF Pro) for OS alignment and Dynamic Type.
 
 ## Color tokens
 
@@ -28,7 +28,7 @@ Native macOS materials and controls; SF Symbols only. System typography (SF Pro)
 | error | `#B42318` | `#F97066` |
 | offline | `#8B919A` | `#6B7280` |
 
-Status colors are adaptive semantic tokens (not a fixed green). Responding = success + symbol; no response = muted/offline + symbol. Must remain readable on alternating and selected rows.
+Status colors are adaptive semantic tokens (not a fixed green). Online = success, Offline = warning, Unknown = muted, each with its own symbol and word. Must remain readable on alternating and selected rows.
 
 ## Type scale (SwiftUI / AppKit table)
 
@@ -85,11 +85,11 @@ SF Symbols: `wifi`, `play.fill`, `stop.fill`, `star`, `magnifyingglass`, `networ
 ```
 
 - **Scan bar:** what will be scanned. A range problem is explained under the field, whichever command started the scan.
-- **Results bar:** what is shown and why. Clear Filters appears only while a filter is active.
-- **Table:** Name, IP Address, MAC Address, Status, Services, Response; Vendor is optional. No stripes below the last row.
+- **Results bar:** what is shown and why. Status segments carry counts. Active filters are removable tags, with Clear All Filters beside them.
+- **Table:** Name, IP Address, Status, Vendor, MAC Address, Services, Response. No stripes below the last row.
 - **Inspector:** name and status, suggested actions, More Actions, details, favorite. Favorites are edited in a sheet with Save and Cancel.
 - **Empty window:** one short explanation and one primary action.
-- **Settings:** General, Data, Advanced (⌘,). Changes apply immediately.
+- **Settings:** General, Scanning, Appearance, Vendor Database, Updates, Privacy, About (⌘,). Changes apply immediately.
 - **Compare Saved Scans:** each scan shows its time and range. Uncertain matches are flagged. A partial scan is never evidence that a device was removed.
 
 Errors give a cause and a recovery. A timeout is never presented as proof that a device left the network.

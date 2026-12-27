@@ -4,67 +4,57 @@ import SwiftUI
 @MainActor
 struct PreferencesView: View {
     @Bindable var model: ScanSessionViewModel
+    let updates: UpdateController
     @State private var confirmClearHistory = false
 
     var body: some View {
         TabView {
             generalTab.tabItem { Label("General", systemImage: "gearshape") }
-            dataTab.tabItem { Label("Data", systemImage: "externaldrive") }
-            advancedTab.tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
+            scanningTab.tabItem { Label("Scanning", systemImage: "dot.radiowaves.left.and.right") }
+            appearanceTab.tabItem { Label("Appearance", systemImage: "paintpalette") }
+            VendorDatabaseSettings(model: model).tabItem { Label("Vendor Database", systemImage: "building.2") }
+            UpdateSettings(updates: updates).tabItem { Label("Updates", systemImage: "arrow.down.circle") }
+            PrivacySettings().tabItem { Label("Privacy", systemImage: "hand.raised") }
+            AboutSettings(updates: updates).tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 520, height: 460)
+        .frame(width: 640, height: 500)
         // Settings apply as they change, so closing the window never loses an edit.
         .onChange(of: model.preferences) { _, _ in model.savePreferences() }
         .alert("Clear scan history?", isPresented: $confirmClearHistory) {
             Button("Cancel", role: .cancel) {}
             Button("Clear History", role: .destructive) { model.clearHistory() }
         } message: {
-            Text("This removes saved scans from this Mac. Favorites and settings are kept.")
+            Text("This removes saved scans from this Mac. Favorites and settings are kept. Until new scans are saved, silent devices show as unknown rather than offline.")
         }
     }
 
     private var generalTab: some View {
         Form {
-            Section("Results") {
-                Toggle("Start with “Responded only”", isOn: $model.startWithRespondedOnly)
-                Toggle("Compact rows", isOn: $model.compactTableDensity)
-                LabeledContent("Columns") {
-                    Text("Use View > Columns, or right-click the table header")
+            Section {
+                Picker("Open with", selection: $model.startupFilter) {
+                    ForEach(StartupFilter.allCases) { Text($0.label).tag($0) }
                 }
-            }
-            Section("Look up for each device") {
-                Toggle("Hostname", isOn: $model.preferences.resolveHostnames)
-                Toggle("MAC address", isOn: $model.preferences.lookupNeighbors)
-                Toggle("Vendor", isOn: $model.preferences.lookupVendors)
-                    .disabled(!model.preferences.lookupNeighbors)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private var dataTab: some View {
-        Form {
-            Section("Vendor database") {
-                Text(model.vendorDatasetDescription)
-                    .font(.caption)
-                    .foregroundStyle(OLSTheme.mutedText)
-                Button("Import IEEE / OUI CSV…") { model.importOUIDataset() }
+            } header: {
+                Text("Results")
+            } footer: {
+                footer("The devices shown when the app opens. Changing filters while you work does not change this.")
             }
             Section("Saved scans") {
                 HStack {
                     Text("Keep recent scans")
                     Spacer()
                     TextField(
-                        "",
+                        "Keep recent scans",
                         value: Binding(
                             get: { model.historyRetention },
                             set: { model.historyRetention = min(200, max(5, $0)) }
                         ),
                         format: .number.grouping(.never)
                     )
+                    .labelsHidden()
                     .frame(width: 56)
                     .textFieldStyle(.roundedBorder)
-                    Stepper("", value: $model.historyRetention, in: 5...200)
+                    Stepper("Keep recent scans", value: $model.historyRetention, in: 5...200)
                         .labelsHidden()
                 }
                 Button("Clear History…", role: .destructive) {
@@ -75,7 +65,50 @@ struct PreferencesView: View {
         .formStyle(.grouped)
     }
 
-    private var advancedTab: some View {
+    private var appearanceTab: some View {
+        Form {
+            Section {
+                Toggle("Show manufacturer logos", isOn: $model.iconAppearance.showLogos)
+                Picker("Logo color", selection: $model.iconAppearance.monochrome) {
+                    Text("Original brand colors").tag(false)
+                    Text("Monochrome").tag(true)
+                }
+                .disabled(!model.iconAppearance.showLogos)
+                Toggle("Adapt logos to light and dark mode", isOn: $model.iconAppearance.adaptsToAppearance)
+                    .disabled(!model.iconAppearance.showLogos || model.iconAppearance.monochrome)
+                logoPreview
+            } header: {
+                Text("Manufacturers")
+            } footer: {
+                footer("Adapting shows a logo in black or white when its own color would be hard to see.")
+            }
+            Section("Devices") {
+                Toggle("Show device type icons", isOn: $model.iconAppearance.showDeviceTypes)
+            }
+            Section("Table") {
+                Toggle("Compact rows", isOn: $model.compactTableDensity)
+                LabeledContent("Columns") {
+                    Text("Use View > Columns, or right-click the table header")
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var logoPreview: some View {
+        HStack(spacing: 18) {
+            ForEach(["raspberrypi", "apple", "synology", "ubiquiti", "sonos", "lenovo"], id: \.self) { id in
+                if let brand = VendorBrands.shared.all.first(where: { $0.id == id }) {
+                    VendorMarkView(mark: .logo(brand), size: NSSize(width: 52, height: 22), appearance: model.iconAppearance)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .opacity(model.iconAppearance.showLogos ? 1 : 0.25)
+        .accessibilityHidden(true)
+    }
+
+    private var scanningTab: some View {
         Form {
             Section {
                 Toggle("Ping (ICMP echo)", isOn: $model.preferences.attemptICMP)
@@ -87,6 +120,12 @@ struct PreferencesView: View {
                 Text("Find devices with")
             } footer: {
                 footer("A device is found when any of these answers. A refused TCP connection counts as an answer.")
+            }
+            Section("Look up for each device") {
+                Toggle("Hostname", isOn: $model.preferences.resolveHostnames)
+                Toggle("MAC address", isOn: $model.preferences.lookupNeighbors)
+                Toggle("Vendor", isOn: $model.preferences.lookupVendors)
+                    .disabled(!model.preferences.lookupNeighbors)
             }
             Section {
                 ForEach($model.preferences.services) { $service in
@@ -141,6 +180,7 @@ struct PreferencesView: View {
 
     private func footer(_ text: String) -> some View {
         Text(text)
+            .foregroundStyle(OLSTheme.mutedText)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

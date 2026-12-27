@@ -9,7 +9,7 @@ if [[ -f "$ROOT/VERSION" ]]; then
 else
   VERSION="${VERSION:-0.1.0}"
 fi
-BUILD_NUMBER="${BUILD_NUMBER:-1}"
+export BUILD_NUMBER="${BUILD_NUMBER:-$(tr -d '[:space:]' < "$ROOT/BUILD_NUMBER")}"
 DIST="${DIST_DIR:-$ROOT/dist}"
 export DIST_DIR="$DIST"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
@@ -33,7 +33,10 @@ test -x "$APP/Contents/MacOS/OpenLANScanner"
 test -f "$APP/Contents/Info.plist"
 test -f "$APP/Contents/Resources/AppIcon.icns"
 test -f "$APP/Contents/Resources/Assets.car"
-test -f "$APP/Contents/Resources/OUI/oui-sample.csv"
+for item in Resources/OUI/vendors.tsv Resources/VendorLogos/logos.json Resources/THIRD_PARTY_NOTICES.md \
+  Frameworks/Sparkle.framework/Versions/B/Sparkle; do
+  test -s "$APP/Contents/$item" || { echo "error: the app has no $item" >&2; exit 1; }
+done
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 SHORT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"

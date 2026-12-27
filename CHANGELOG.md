@@ -7,7 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Planned as 0.2.0.
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- Device status: Online, Offline, Unknown, or Scanning, with a reason, the last response, and when the device was last seen
+- Filters for status, response, vendor, device type, hostname, and MAC address. They combine, show counts, and can be restored at launch
+- The complete IEEE MA-L, MA-M, and MA-S lists, which can be updated or restored in Settings
+- Logos for 109 manufacturers, and neutral icons for the rest
+- Device type icons, with a choice of type and icon for each device
+- Automatic updates through Sparkle, with signed updates and an optional beta channel
+- Vendor suggestions in search (macOS 15 or later)
+- New CSV columns at the end of each row: response, status explanation, last seen, last response, manufacturer, and device type
+- `Scripts/release.sh`, with a dry run, and an end-to-end update test
+
+### Changed
+
+- "Offline" now appears, but only after a known device misses at least two scans over ten minutes or more while others on the same network answer. One missed reply is Unknown
+- Vendor is shown by default, and all columns fit at the default window size
+- Settings are regrouped into General, Scanning, Appearance, Vendor Database, Updates, Privacy, and About
+- Exports use the order shown in the table
+
+### Removed
+
+- `Scripts/download-oui.sh`, replaced by `Scripts/update-vendor-database.py` and the button in Settings
+
+## [0.2.0] - not published
+
+Its changes are part of 0.3.0.
 
 ### Added
 
@@ -115,7 +142,8 @@ Initial public early release.
 - Windows remote shutdown and Radmin are not supported
 - Ad-hoc signed builds are not notarized unless you configure Developer ID secrets
 
-[Unreleased]: https://github.com/rallyrat/open-lan-scanner/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/rallyrat/open-lan-scanner/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/rallyrat/open-lan-scanner/releases/tag/v0.3.0
 [0.1.2]: https://github.com/rallyrat/open-lan-scanner/releases/tag/v0.1.2
 [0.1.1]: https://github.com/rallyrat/open-lan-scanner/releases/tag/v0.1.1
 [0.1.0]: https://github.com/rallyrat/open-lan-scanner/releases/tag/v0.1.0

@@ -4,7 +4,7 @@ App display name: **Open LAN Scanner**
 Bundle ID: `org.openlanscanner.app`  
 Executable / product: `OpenLANScanner`  
 Minimum macOS: **14.0**  
-Version source of truth: `VERSION` (SemVer). Build number: CI `github.run_number` or local `BUILD_NUMBER`.
+Version source of truth: `VERSION` (SemVer). Build number: `BUILD_NUMBER`, a whole number that rises with every release.
 
 ## 1. Run and develop locally
 
@@ -29,33 +29,29 @@ swift test --build-path "$BUILD_PATH"
 
 Update `CHANGELOG.md` under `[Unreleased]` for user-visible work. Open a PR into `main`.
 
-## 3. Update version and changelog
+## 3. Prepare a version
 
-1. Set `VERSION` (example `0.2.0`).
-2. Set `App/Info.plist` `CFBundleShortVersionString` to the same value (packaging overwrites from `VERSION` / env anyway).
-3. Move `[Unreleased]` notes into a new `CHANGELOG.md` section `## [X.Y.Z] - YYYY-MM-DD`.
-4. Commit on `main` (or merge the PR) **before** tagging.
+1. Refresh the vendor data: `./Scripts/update-vendor-database.py`.
+2. Set `VERSION`, and raise `BUILD_NUMBER`. Put both in `App/Info.plist` as well.
+3. Date the entry in `CHANGELOG.md`: `## [X.Y.Z] - YYYY-MM-DD`.
+4. Write `Docs/releases/X.Y.Z.md` (GitHub) and `Docs/releases/X.Y.Z-summary.md` (update window).
+5. Run `./Scripts/export-demo-screenshots.sh` if the interface changed.
+6. Try it: `./Scripts/release.sh X.Y.Z --dry-run`. This needs no account and uploads nothing.
+7. Commit to `main`, push, and wait for CI.
 
-## 4. Create a release tag and publish a download
+## 4. Release
 
-**Preferred:** workflows under `.github/workflows/` (`ci.yml`, `release.yml`).
-
-```bash
-# on main, clean tree, VERSION already bumped and pushed
-git tag -a "v$(tr -d '[:space:]' < VERSION)" -m "Open LAN Scanner $(tr -d '[:space:]' < VERSION)"
-git push origin main
-git push origin "v$(tr -d '[:space:]' < VERSION)"
-```
-
-The `Release` workflow runs tests, builds ZIP + DMG, optionally signs/notarizes, **regenerates `SHA256SUMS.txt` after notarization/stapling**, verifies checksums, and creates a **draft prerelease**. Review it on GitHub, then publish it by hand. Release notes distinguish ad-hoc, Developer ID signed, and notarized. Skipped notarization is never described as successful. Signing keychains are deleted in an `if: always()` cleanup step.
-
-**Local package without pushing:**
+Needs the one-time setup in [DISTRIBUTION.md](DISTRIBUTION.md) and [UPDATES.md](UPDATES.md), and `gh auth login`.
 
 ```bash
-CREATE_DMG=1 ./Scripts/package-release.sh
-# After any post-process that changes bytes:
-./Scripts/regenerate-checksums.sh
+export SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+export NOTARY_PROFILE=open-lan-scanner
+./Scripts/release.sh X.Y.Z
 ```
+
+It stops at the first problem. It asks before uploading to Apple, and again before publishing. Publishing creates the tag.
+
+Pushing a `v*` tag yourself builds an unsigned **draft** instead. `release.sh` replaces that draft's files. Never publish it as it is.
 
 ## 4b. Sanitizer / archive gates (local)
 
@@ -108,15 +104,6 @@ Re-run the failed workflow from the Actions UI after fixing secrets or pushing a
 2. Optionally delete the broken assets (keep the tag history honest) or leave them with a warning.
 3. Bump a patch version (`0.1.0` → `0.1.1`), document in `CHANGELOG.md`, tag `v0.1.1`, push.
 4. Do **not** force-push tags that others may have mirrored unless you accept the breakage and announce it.
-
-## Automatic updates (follow-up)
-
-Sparkle is the usual macOS approach. Not integrated yet. When adding it:
-
-- Host an `appcast.xml` over HTTPS.
-- Sign updates with an EdDSA (or legacy DSA) Sparkle key kept offline / in secrets.
-- Only ship Sparkle once release signing + notarization are reliable.
-- Until then, users update by downloading the latest GitHub Release.
 
 ## Identity checklist
 

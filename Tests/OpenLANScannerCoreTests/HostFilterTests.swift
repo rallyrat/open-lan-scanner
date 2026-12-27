@@ -52,17 +52,49 @@ final class HostFilterTests: XCTestCase {
         XCTAssertFalse(HostFilter(searchText: "   ").isActive)
     }
 
-    func testLabelsForEveryCombination() {
-        XCTAssertEqual(HostFilter().label, "All devices")
-        XCTAssertEqual(HostFilter(respondedOnly: true).label, "Responded only")
-        XCTAssertEqual(HostFilter(favoritesOnly: true).label, "Favorites")
-        XCTAssertEqual(HostFilter(respondedOnly: true, favoritesOnly: true).label, "Favorites that responded")
-        XCTAssertTrue(HostFilter(searchText: "nas").accessibilityDescription.contains("nas"))
+    func testEveryCriterionAndTheirCombination() {
+        var phone = HostRecord(ip: IPv4Address(string: "203.0.113.7")!, status: .online, hostname: "x-phone", macAddress: "06:00:00:00:00:01")
+        phone.isFavorite = true
+        let all = [router, quiet, phone]
+        func ips(_ filter: HostFilter) -> [Int] { filter.apply(to: all).map { Int($0.ip.rawValue & 0xFF) } }
+        XCTAssertEqual(ips(HostFilter(status: .online)), [1, 7])
+        XCTAssertEqual(ips(HostFilter(status: .offline)), [])
+        XCTAssertEqual(ips(HostFilter(responded: false)), [200])
+        XCTAssertEqual(ips(HostFilter(hasHostname: true)), [1, 7])
+        XCTAssertEqual(ips(HostFilter(hasHostname: false)), [200])
+        XCTAssertEqual(ips(HostFilter(hasMAC: false)), [200])
+        XCTAssertEqual(ips(HostFilter(vendor: "Acme Networks")), [1])
+        XCTAssertEqual(ips(HostFilter(vendor: VendorName.privateAddress)), [7])
+        XCTAssertEqual(ips(HostFilter(vendor: VendorName.unknown)), [200])
+        XCTAssertEqual(ips(HostFilter(category: .smartphone)), [7])
+        XCTAssertEqual(ips(HostFilter(searchText: "203", status: .online, favoritesOnly: true, vendor: "Acme Networks")), [1])
     }
 
-    func testCountsSeparateVisibleFromResponded() {
-        let counts = ResultCounts(all: [router, quiet], visible: [quiet])
-        XCTAssertEqual(counts.summary, "Showing 1 of 2 · 1 responded")
-        XCTAssertEqual(counts.hidden, 1)
+    func testRemovingOneCriterionKeepsTheRest() {
+        let filter = HostFilter(searchText: "nas", status: .offline, responded: false, hasMAC: true)
+        XCTAssertEqual(filter.criteria.map(\.label), ["Offline", "No response", "Has MAC address"])
+        XCTAssertEqual(filter.criteria[1].remaining, HostFilter(searchText: "nas", status: .offline, hasMAC: true))
+        XCTAssertTrue(filter.accessibilityDescription.contains("nas"))
+        XCTAssertEqual(HostFilter().accessibilityDescription, "All devices")
+    }
+
+    func testSavedFilterLeavesOutTheSearch() throws {
+        let filter = HostFilter(
+            searchText: "nas", status: .unknown, responded: true, favoritesOnly: true, vendor: "Acme",
+            category: .nas, hasHostname: false, hasMAC: true
+        )
+        var expected = filter
+        expected.searchText = ""
+        XCTAssertEqual(try JSONDecoder().decode(HostFilter.self, from: JSONEncoder().encode(filter)), expected)
+        XCTAssertEqual(try JSONDecoder().decode(HostFilter.self, from: Data("{}".utf8)), .showAll)
+    }
+
+    func testCountsAndSummary() {
+        let counts = ResultCounts([router, quiet])
+        XCTAssertEqual(counts.summary, "2 devices • 1 online • 1 unknown")
+        XCTAssertEqual([counts.responded, counts.favorites, counts.withHostname, counts.withMAC], [1, 2, 1, 1])
+        XCTAssertEqual(counts.vendors.map(\.value), ["Acme Networks", VendorName.unknown])
+        XCTAssertEqual(ResultCounts([router]).summary, "1 device • 1 online")
+        XCTAssertEqual(ResultCounts([]).summary, "No devices")
     }
 }

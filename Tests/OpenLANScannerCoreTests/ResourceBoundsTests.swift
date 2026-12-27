@@ -21,7 +21,7 @@ final class ResourceBoundsTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: hostnames,
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(
@@ -55,7 +55,7 @@ final class ResourceBoundsTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(
@@ -95,7 +95,7 @@ final class ResourceBoundsTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StallingHostnameResolver(delayMs: 500),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(
@@ -138,7 +138,7 @@ final class ResourceBoundsTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(mapping: [ip: "repeat.local"]),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(
@@ -170,7 +170,7 @@ final class ResourceBoundsTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(

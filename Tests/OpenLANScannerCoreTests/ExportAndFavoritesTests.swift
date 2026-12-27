@@ -57,17 +57,6 @@ final class ExportAndFavoritesTests: XCTestCase {
         XCTAssertEqual(Array(packet[6..<12]), [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB])
     }
 
-    func testOUIVendorLookup() {
-        let lookup = OUIVendorLookup(prefixes: ["001A2B": "Ayecom Technology Co., Ltd."])
-        XCTAssertEqual(lookup.vendor(forMAC: "00:1a:2b:11:22:33"), "Ayecom Technology Co., Ltd.")
-        // ff:... is locally administered (U/L bit), so vendor returns the LAA explanation.
-        XCTAssertEqual(
-            lookup.vendor(forMAC: "ff:ff:ff:00:00:00"),
-            "Locally administered / randomized MAC"
-        )
-        XCTAssertNil(lookup.vendor(forMAC: "00:11:22:33:44:55"))
-    }
-
     func testHostRecordMergeDoesNotFabricate() {
         var base = HostRecord(ip: IPv4Address(string: "10.0.0.9")!, status: .online)
         let other = HostRecord(

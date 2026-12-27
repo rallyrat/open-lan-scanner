@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| `0.1.x` | Yes |
-| pre-0.1 local builds | Best-effort only |
+| Latest release | Yes |
+| Earlier versions | Please update first |
 
 Open LAN Scanner is an early (`0.x`) open-source project. Security fixes are applied to the latest release line when feasible.
 
@@ -14,7 +14,8 @@ Open LAN Scanner is an early (`0.x`) open-source project. Security fixes are app
 - Scans only the address ranges you enter.
 - Stores preferences and favorites locally on your Mac.
 - Does not include telemetry or automatic upload of scan results.
-- Optional OUI dataset updates are explicit and user-initiated.
+- Vendor database updates happen only when you ask, download public files over HTTPS, and send nothing about your network.
+- Update checks are off until you allow them. Both the feed and each update must be signed with the project's key, and the app never installs an older version. The private key is not in this repository or on GitHub. See `Docs/UPDATES.md`.
 
 ## Reporting a vulnerability
 
@@ -33,5 +34,6 @@ Do not include secrets, private keys, or live network dumps that contain sensiti
 ## Scope notes
 
 - Discovery probes can be noisy on a LAN; that is expected behavior, not by itself a vulnerability.
+- A way to make the app accept an unsigned or altered update is in scope and important.
 - Unsigned or ad-hoc builds from CI are not notarized; Gatekeeper warnings for those artifacts are expected.
 - Privilege escalation requiring a signed helper tool is out of scope until such a helper is intentionally introduced and documented.

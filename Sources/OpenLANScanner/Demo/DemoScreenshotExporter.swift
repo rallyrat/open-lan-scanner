@@ -3,7 +3,7 @@ import OpenLANScannerCore
 
 private enum CaptureSize {
     static let minimum = NSSize(width: OLSTheme.windowMinWidth, height: OLSTheme.windowMinHeight)
-    static let typical = NSSize(width: 1120, height: 640)
+    static let typical = NSSize(width: 1160, height: 720)
     static let wide = NSSize(width: 1760, height: 800)
 }
 
@@ -38,7 +38,7 @@ struct DemoScreenshotExporter {
         try await shot("13-wide", size: CaptureSize.wide) { $0.select(ip: "203.0.113.20") }
         try await shot("14-wide-dark", size: CaptureSize.wide, dark: true) { $0.select(ip: "203.0.113.20") }
         try await shot("20-combined-filters", size: CaptureSize.minimum) {
-            $0.filter = HostFilter(searchText: "nas", respondedOnly: true, favoritesOnly: true)
+            $0.filter = HostFilter(searchText: "nas", responded: true, favoritesOnly: true)
             $0.select(ip: "203.0.113.20")
         }
         try await shot("21-no-matches") { $0.filter = HostFilter(searchText: "zzz", favoritesOnly: true) }
@@ -70,6 +70,19 @@ struct DemoScreenshotExporter {
         try await shot("30-history", sheet: true) { $0.showHistory = true }
         try await shot("31-history-dark", dark: true, sheet: true) { $0.showHistory = true }
         try await shot("32-edit-favorite", sheet: true) { $0.favoriteBeingEdited = $0.hosts[1] }
+        try await shot("33-offline") { $0.filter.status = .offline; $0.select(ip: "203.0.113.90") }
+        try await shot("34-unknown") { $0.filter.status = .unknown; $0.select(ip: "203.0.113.200") }
+        try await shot("35-vendor-filter") { $0.filter.vendor = "Apple"; $0.select(ip: "203.0.113.42") }
+        try await shot("36-filters-minimum", size: CaptureSize.minimum) {
+            $0.filter = HostFilter(status: .online, responded: true, hasHostname: true, hasMAC: true)
+        }
+        try await shot("37-private-address") { $0.select(ip: "203.0.113.73") }
+        try await shot("38-monochrome-dark", dark: true) { $0.iconAppearance.monochrome = true }
+        model.iconAppearance = IconAppearance()
+        try await shot("39-no-favorites") {
+            $0.loadDemoResults(DemoScreenshotCatalog.hosts().filter { !$0.isFavorite })
+            $0.filter.favoritesOnly = true
+        }
         try await settingsShots()
     }
 
@@ -91,7 +104,7 @@ struct DemoScreenshotExporter {
             for dark in [false, true] {
                 NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 try await Task.sleep(for: .seconds(0.5))
-                let name = "40-settings-\(tab.label.lowercased())\(dark ? "-dark" : "")"
+                let name = "40-settings-\(tab.label.lowercased().replacingOccurrences(of: " ", with: "-"))\(dark ? "-dark" : "")"
                 try DemoWindowCapture.capture(window, to: directory.appendingPathComponent("\(name).png"))
             }
         }

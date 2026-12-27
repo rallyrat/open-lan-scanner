@@ -71,11 +71,11 @@ final class HardeningVerificationTests: XCTestCase {
         let huge = dir.appendingPathComponent("huge.csv")
         FileManager.default.createFile(atPath: huge.path, contents: nil)
         let handle = try FileHandle(forWritingTo: huge)
-        try handle.seek(toOffset: UInt64(OUIVendorLookup.maxImportByteCount) + 8)
+        try handle.seek(toOffset: UInt64(VendorDatabase.maximumByteCount) + 8)
         try handle.write(contentsOf: Data([0x41, 0x0A]))
         try handle.close()
 
-        XCTAssertThrowsError(try OUIVendorLookup.importCSV(from: huge))
+        XCTAssertThrowsError(try VendorStore(directory: FileManager.default.temporaryDirectory, bundledURL: nil).importCSV(from: huge))
     }
 
     func testGitHubActionsAreCommitPinned() throws {

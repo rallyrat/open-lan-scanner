@@ -16,11 +16,13 @@ Legend: **Done** · **Partial** · **Unsupported** · **N/A (macOS)**
 | Progress / elapsed / cancel | Done | Cancels in-flight transports; generation-token prevents stale updates |
 | Favorites with custom names/notes | Done | Local JSON; validated/deduplicated imports |
 | Text search filter | Done | Name, IP, vendor, service, and MAC in common formats |
-| Responded-only / favorites filters | Done | Active filters always shown; one Clear Filters action |
+| Filters: status, response, favorites, vendor, type, hostname, MAC | Done | Combine with search; one Clear All Filters action |
 | Export CSV / JSON | Done | All, filtered, or selected rows |
 | Import/export favorites | Done | JSON with actionable errors |
 | MAC from local neighbors | Partial | Refreshed after probe; neighbor cache alone ≠ currently online |
-| Vendor (OUI) | Partial | Bundled sample + in-app IEEE/compact CSV import; longest-prefix; LAA noted |
+| Vendor (OUI) | Done | Complete IEEE lists; longest prefix; private addresses labelled; update in Settings |
+| Online / offline status | Done | Offline only after repeated misses; always with a reason |
+| Automatic updates | Done | Sparkle, signed; release builds only |
 | Hostname (DNS) | Done | Async reverse DNS enrichment |
 | Hostname (Bonjour/mDNS) | Partial | Optional browse; best-effort; often hostname-only |
 | ICMP discovery | Partial | Best-effort unprivileged echo; failures ≠ offline |

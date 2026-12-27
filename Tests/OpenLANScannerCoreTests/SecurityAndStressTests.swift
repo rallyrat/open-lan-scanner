@@ -42,11 +42,11 @@ final class SecurityAndStressTests: XCTestCase {
         // Avoid exhausting RAM: create a sparse-like large file with FileHandle.
         FileManager.default.createFile(atPath: huge.path, contents: nil)
         let handle = try FileHandle(forWritingTo: huge)
-        try handle.seek(toOffset: UInt64(OUIVendorLookup.maxImportByteCount) + 1)
+        try handle.seek(toOffset: UInt64(VendorDatabase.maximumByteCount) + 1)
         try handle.write(contentsOf: Data([0x0A]))
         try handle.close()
 
-        XCTAssertThrowsError(try OUIVendorLookup.importCSV(from: huge))
+        XCTAssertThrowsError(try VendorStore(directory: FileManager.default.temporaryDirectory, bundledURL: nil).importCSV(from: huge))
     }
 
     func testCorruptedPreferencesFallBackToDefaults() {
@@ -86,7 +86,7 @@ final class SecurityAndStressTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StallingHostnameResolver(delayMs: 5_000),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(
@@ -122,7 +122,7 @@ final class SecurityAndStressTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(mapping: [secondOnline: "fresh.local"]),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var seenSecond = false
@@ -149,7 +149,7 @@ final class SecurityAndStressTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StallingHostnameResolver(delayMs: 60_000),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(

@@ -31,7 +31,7 @@ Scratch builds default to `/tmp/open-lan-scanner-build` because some external vo
 | `Sources/OpenLANScanner/` | SwiftUI / AppKit UI |
 | `Tests/OpenLANScannerCoreTests/` | Deterministic core tests |
 | `Tests/OpenLANScannerTests/` | View model and results table tests with fictional hosts |
-| `Scripts/` | Build, package, sign, notarize, verify, OUI download |
+| `Scripts/` | Build, package, release, update test, vendor data and logos |
 | `Resources/Icon/` | App icon sources (see `Docs/DISTRIBUTION.md`) |
 | `Resources/Assets.xcassets/` | Accent color |
 | `Docs/` | Architecture, distribution, maintainers |
@@ -47,6 +47,7 @@ swift test --build-path "$BUILD_PATH"
 
 - Keep scans cancellable; never invent MAC, vendor, latency, or services.
 - Prefer Apple frameworks; avoid fragile shell parsing of network tables.
+- Add manufacturer logos only as described in `Docs/VENDOR_LOGOS.md`.
 - Do not commit secrets, certificates, personal captures, or `dist/` artifacts.
 - Update `CHANGELOG.md` under `[Unreleased]` for user-visible changes.
 - Match existing naming and the restrained utility UI in `DESIGN.md`.

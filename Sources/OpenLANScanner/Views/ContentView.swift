@@ -7,11 +7,10 @@ struct ContentView: View {
     @Bindable var model: ScanSessionViewModel
 
     var body: some View {
-        // Filter once per pass; the table, counts, and empty state all use the same rows.
         let visible = model.filteredHosts
         VStack(spacing: 0) {
             ScanBar(model: model)
-            ResultsBar(model: model, counts: ResultCounts(all: model.hosts, visible: visible))
+            ResultsBar(model: model)
             // The empty state already explains a fully blocked scan.
             if let warning = model.permissionWarning, model.emptyState != .permissionDenied {
                 permissionBanner(warning)
@@ -113,6 +112,12 @@ struct ContentView: View {
             if model.isScanning || model.elapsed > 0 {
                 Text(elapsedLabel).accessibilityLabel("Elapsed time \(elapsedLabel)")
             }
+            if model.counts.total > 0 {
+                Divider().frame(height: 14)
+                Text(model.counts.summary)
+                    .fixedSize()
+                    .accessibilityLabel(model.counts.summary.replacingOccurrences(of: " •", with: ","))
+            }
         }
         .font(.callout)
         .monospacedDigit()
@@ -197,6 +202,16 @@ struct EmptyResultsView: View {
         or Bonjour query. Firewalls, sleep, and guest networks can keep a working device silent.
         """
 
+    /// Names the filter when only one is active, because "No offline devices" is an answer in itself.
+    private var noMatchTitle: String {
+        let filter = model.filter
+        guard filter.trimmedQuery.isEmpty, filter.criteria.count == 1 else { return "No matching devices" }
+        if let status = filter.status { return "No \(status.displayLabel.lowercased()) devices" }
+        if filter.favoritesOnly { return "No favorites in these results" }
+        if let responded = filter.responded { return responded ? "No devices responded" : "Every device responded" }
+        return "No matching devices"
+    }
+
     private var currentContent: Message {
         switch model.emptyState {
         case .firstLaunch:
@@ -257,11 +272,11 @@ struct EmptyResultsView: View {
             let count = model.hosts.count
             return Message(
                 icon: "line.3.horizontal.decrease.circle",
-                title: "No matches",
+                title: noMatchTitle,
                 message: model.filter.searchesForIPv6 ? "Results are listed by IPv4 address. Search by name, IPv4, or MAC address."
                     : count == 1 ? "1 device is hidden by filters or search."
                     : "\(count.formatted()) devices are hidden by filters or search.",
-                primary: Action("Clear Filters", model.clearFilters)
+                primary: Action("Clear All Filters", model.clearFilters)
             )
         }
     }

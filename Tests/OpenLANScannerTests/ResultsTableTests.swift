@@ -45,6 +45,11 @@ final class ResultsTableTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
     }
 
+    private func findAll<T: NSView>(_ type: T.Type, in view: NSView?) -> [T] {
+        guard let view else { return [] }
+        return (view as? T).map { [$0] } ?? view.subviews.flatMap { findAll(type, in: $0) }
+    }
+
     private func column(_ column: ResultsTableLayout.Column) -> Int {
         table.column(withIdentifier: NSUserInterfaceItemIdentifier(column.rawValue))
     }
@@ -77,7 +82,7 @@ final class ResultsTableTests: XCTestCase {
 
     func testHeaderSortChangesOrderAndKeepsSelection() async throws {
         table.sortDescriptors = [NSSortDescriptor(key: "ip", ascending: false)]
-        try await settle()
+        for _ in 0..<50 where text(.ip, row: 0) != "203.0.113.200" { try await settle() }
         XCTAssertEqual(model.sortColumn, "ip")
         XCTAssertEqual(text(.ip, row: 0), "203.0.113.200")
         XCTAssertEqual(text(.ip, row: table.selectedRow), "203.0.113.20")
@@ -92,7 +97,7 @@ final class ResultsTableTests: XCTestCase {
         XCTAssertEqual(model.selectedHost?.ip.dotted, text(.ip, row: 1))
         table.selectAll(nil)
         try await settle()
-        XCTAssertEqual(model.selectedHosts.count, 5)
+        XCTAssertEqual(model.selectedHosts.count, model.hosts.count)
     }
 
     func testFilteringOutSelectedRowClearsHighlightAndInspector() async throws {
@@ -112,10 +117,10 @@ final class ResultsTableTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(menu.item(withTitle: "Name")).isEnabled)
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "Vendor"))
         try await settle()
-        XCTAssertFalse(table.tableColumns[column(.vendor)].isHidden)
+        XCTAssertTrue(table.tableColumns[column(.vendor)].isHidden)
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "Restore Default Columns"))
         try await settle()
-        XCTAssertTrue(table.tableColumns[column(.vendor)].isHidden)
+        XCTAssertFalse(table.tableColumns[column(.vendor)].isHidden)
     }
 
     func testReorderedColumnsPersist() async throws {
@@ -147,15 +152,16 @@ final class ResultsTableTests: XCTestCase {
         XCTAssertFalse(table.validateUserInterfaceItem(item))
     }
 
-    func testAccessibilityDescribesMissingValuesAndFavorites() throws {
+    func testAccessibilityDescribesMissingValuesAndFavorites() async throws {
         XCTAssertEqual(table.accessibilityLabel(), "Scan results")
-        let silent = try XCTUnwrap((0..<5).first { text(.ip, row: $0) == "203.0.113.200" })
+        model.hosts.append(HostRecord(ip: IPv4Address(string: "203.0.113.201")!))
+        try await settle()
+        let silent = try XCTUnwrap((0..<model.hosts.count).first { text(.ip, row: $0) == "203.0.113.201" })
         let mac = table.view(atColumn: column(.mac), row: silent, makeIfNecessary: true) as? NSTableCellView
         XCTAssertEqual(mac?.textField?.accessibilityLabel(), "MAC Address not available")
-        XCTAssertEqual(text(.status, row: silent), "No response")
+        XCTAssertEqual(text(.status, row: silent), "Unknown")
         let name = table.view(atColumn: column(.hostname), row: table.selectedRow, makeIfNecessary: true)
-        let star = find(NSImageView.self, in: name)
+        let star = findAll(NSImageView.self, in: name).first { $0.image?.accessibilityDescription == "Favorite" }
         XCTAssertEqual(star?.isHidden, false)
-        XCTAssertEqual(star?.image?.accessibilityDescription, "Favorite")
     }
 }

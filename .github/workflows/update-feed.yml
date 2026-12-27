@@ -1,0 +1,67 @@
+name: Update feed
+
+# Publishes the signed update feed once a release is public and its downloads exist. The feed was
+# signed on the maintainer's Mac: no signing key is stored on GitHub, and this workflow cannot alter it.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release whose feed to publish (vX.Y.Z)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-feed
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Check and publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Get the feed from the release
+        id: feed
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected tag"; exit 1; }
+          [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == "false" ]] || { echo "::error::$TAG is a draft"; exit 1; }
+          mkdir site
+          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx appcast.xml; then
+            echo "::notice::$TAG has no update feed, so nothing changes."
+            echo "found=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh release download "$TAG" --pattern appcast.xml --dir site
+          echo "found=1" >> "$GITHUB_OUTPUT"
+
+      - name: Check every entry and download
+        if: steps.feed.outputs.found == '1'
+        run: |
+          python3 Scripts/check-update-feed.py site/appcast.xml --version "${TAG#v}" --online
+          echo '<!doctype html><title>Open LAN Scanner</title><meta http-equiv="refresh" content="0; url=https://github.com/rallyrat/open-lan-scanner">' > site/index.html
+
+      - name: Package
+        if: steps.feed.outputs.found == '1'
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: site
+
+      - name: Publish
+        if: steps.feed.outputs.found == '1'
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

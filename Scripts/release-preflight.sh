@@ -36,6 +36,10 @@ if grep -q "^## \[$VERSION\] - [0-9]" "$ROOT/CHANGELOG.md"; then ok "dated chang
 if plutil -lint "$ROOT/App/OpenLANScanner.entitlements" >/dev/null 2>&1; then ok "entitlements"; else fail "App/OpenLANScanner.entitlements is missing or invalid"; fi
 if [[ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]]; then ok "clean working tree"; else fail "uncommitted changes. Release builds must match a commit."; fi
 
+# shellcheck source=/dev/null
+source "$ROOT/App/updates.env"
+if [[ "$UPDATE_FEED_URL" == https://* && -n "$UPDATE_PUBLIC_KEY" ]]; then ok "update feed $UPDATE_FEED_URL"; else fail "App/updates.env needs an HTTPS feed and a public key"; fi
+
 echo "==> Signing identity"
 # find-identity -v lists only unexpired, trusted certificates whose private key is present.
 IDENTITIES="$(security find-identity -v -p codesigning ${KEYCHAIN_PATH:+"$KEYCHAIN_PATH"} 2>/dev/null | grep 'Developer ID Application:' || true)"

@@ -53,10 +53,11 @@ enum DemoScreenshotCatalog {
         yesterday[1].customName = "Old NAS"
         yesterday[1].services.removeLast()
         yesterday[2].ip = IPv4Address(string: "203.0.113.77")!
-        yesterday[3].macAddress = "02:00:00:11:22:99"
-        yesterday.append(
-            HostRecord(ip: IPv4Address(string: "203.0.113.90")!, status: .online, hostname: "demo-tablet.example")
-        )
+        yesterday[3].macAddress = "00:68:EB:00:00:99"
+        for index in yesterday.indices where yesterday[index].hostname == "demo-tablet.example" {
+            yesterday[index].status = .online
+            yesterday[index].response = .responded
+        }
         yesterday.removeFirst()
         return [
             snapshot(1, "203.0.113.0/24", current),
@@ -81,7 +82,10 @@ enum DemoScreenshotCatalog {
             hostnames: StaticHostnameResolver(mapping: Dictionary(uniqueKeysWithValues: rows.compactMap { row in
                 row.hostname.map { (row.ip, $0) }
             })),
-            vendors: OUIVendorLookup(prefixes: ["020000": "Locally administered (demo)"])
+            vendors: VendorDatabase(prefixes: Dictionary(rows.compactMap { row in
+                guard let mac = row.macAddress, let vendor = row.vendor else { return nil }
+                return (mac.replacingOccurrences(of: ":", with: "").prefix(6).description, vendor)
+            }, uniquingKeysWith: { first, _ in first }))
         ))
     }
 
@@ -99,6 +103,9 @@ enum DemoScreenshotCatalog {
             interfaceEnumerator: Interfaces(),
             favoritesStore: InMemoryFavoritesStore(items: favorites()),
             historyStore: historyStore,
+            classificationStore: DeviceClassificationStore(fileURL: nil),
+            // Reads the copy inside the app. Its folder is never written to in a demo.
+            vendorDatabase: VendorDatabaseModel(store: VendorStore.bundledOnly()),
             defaults: defaults,
             isDemo: true
         )
@@ -108,107 +115,65 @@ enum DemoScreenshotCatalog {
         return model
     }
 
+    /// A fictional household and office. Names and addresses are invented: the IP range is reserved
+    /// for documentation, and only the first half of each MAC address, which names a manufacturer,
+    /// is real.
     static func hosts(now: Date = Date()) -> [HostRecord] {
         [
-            HostRecord(
-                ip: IPv4Address(string: "203.0.113.1")!,
-                status: .online,
-                hostname: "demo-gateway.example",
-                macAddress: "02:00:00:11:22:01",
-                vendor: "Locally administered (demo)",
-                responseTimeMs: 2,
-                latencyKind: .icmp,
-                services: [
-                    DiscoveredService(name: "http", port: 80),
-                    DiscoveredService(name: "https", port: 443)
-                ],
-                evidence: [
-                    DiscoveryEvidence(kind: .icmpEcho, detail: "echo reply", observedAt: now, latencyMs: 2),
-                    DiscoveryEvidence(kind: .tcpOpen, detail: "tcp/80", observedAt: now, latencyMs: 4)
-                ],
-                isFavorite: true,
-                customName: "Demo Gateway",
-                notes: "Documentation placeholder — not a real device.",
-                lastSeen: now,
-                firstSeenInScan: now
-            ),
-            HostRecord(
-                ip: IPv4Address(string: "203.0.113.20")!,
-                status: .online,
-                hostname: "demo-nas.example",
-                macAddress: "02:00:00:11:22:20",
-                vendor: "Locally administered (demo)",
-                responseTimeMs: 8,
-                latencyKind: .tcpProbe,
-                services: [
-                    DiscoveredService(name: "smb", port: 445),
-                    DiscoveredService(name: "ssh", port: 22)
-                ],
-                evidence: [
-                    DiscoveryEvidence(kind: .tcpOpen, detail: "tcp/445", observedAt: now, latencyMs: 8),
-                    DiscoveryEvidence(kind: .tcpOpen, detail: "tcp/22", observedAt: now, latencyMs: 9)
-                ],
-                isFavorite: true,
-                customName: "Demo NAS",
-                notes: "Fictional storage host for README screenshots.",
-                lastSeen: now,
-                firstSeenInScan: now
-            ),
-            HostRecord(
-                ip: IPv4Address(string: "203.0.113.42")!,
-                status: .online,
-                hostname: "demo-laptop.example",
-                macAddress: "02:00:00:11:22:42",
-                vendor: "Locally administered (demo)",
-                responseTimeMs: 14,
-                latencyKind: .tcpProbe,
-                services: [
-                    DiscoveredService(name: "ssh", port: 22),
-                    DiscoveredService(name: "vnc", port: 5900)
-                ],
-                evidence: [
-                    DiscoveryEvidence(kind: .tcpOpen, detail: "tcp/22", observedAt: now, latencyMs: 14)
-                ],
-                isFavorite: false,
-                customName: nil,
-                notes: nil,
-                lastSeen: now,
-                firstSeenInScan: now
-            ),
-            HostRecord(
-                ip: IPv4Address(string: "203.0.113.55")!,
-                status: .online,
-                hostname: "demo-printer.example",
-                macAddress: "02:00:00:11:22:55",
-                vendor: "Locally administered (demo)",
-                responseTimeMs: 21,
-                latencyKind: .tcpProbe,
-                services: [
-                    DiscoveredService(name: "http", port: 80)
-                ],
-                evidence: [
-                    DiscoveryEvidence(kind: .tcpRefused, detail: "tcp/445 refused", observedAt: now),
-                    DiscoveryEvidence(kind: .tcpOpen, detail: "tcp/80", observedAt: now, latencyMs: 21)
-                ],
-                isFavorite: false,
-                lastSeen: now,
-                firstSeenInScan: now
-            ),
-            HostRecord(
-                ip: IPv4Address(string: "203.0.113.200")!,
-                status: .unknown,
-                hostname: nil,
-                macAddress: nil,
-                vendor: nil,
-                responseTimeMs: nil,
-                latencyKind: .none,
-                services: [],
-                evidence: [],
-                isFavorite: false,
-                lastSeen: nil,
-                firstSeenInScan: now
-            )
+            device(1, "demo-gateway", "00:15:6D:00:00:01", "Ubiquiti Inc", ms: 2, ping: true, ports: [80, 443],
+                   favorite: "Demo Gateway", notes: "Fictional router for screenshots.", now: now),
+            device(20, "demo-nas", "00:11:32:00:00:20", "Synology Incorporated", ms: 8, ports: [445, 22],
+                   favorite: "Demo NAS", notes: "Fictional storage host for README screenshots.", now: now),
+            device(42, "demo-laptop", "00:03:93:00:00:42", "Apple, Inc.", ms: 14, ports: [22, 5900], now: now),
+            device(55, "demo-printer", "00:68:EB:00:00:55", "HP Inc.", ms: 21, ports: [80], now: now),
+            device(12, "demo-raspberrypi", "28:CD:C1:00:00:12", "Raspberry Pi Trading Ltd", ms: 5, ports: [22], now: now),
+            device(24, "demo-workstation", "00:06:5B:00:00:24", "Dell Inc.", ms: 3, ping: true, ports: [3389, 445], now: now),
+            device(31, "kitchen-speaker", "00:0E:58:00:00:31", "Sonos, Inc.", ms: 11, now: now),
+            device(33, "demo-tv", "00:00:F0:00:00:33", "Samsung Electronics Co.,Ltd", ms: 17, now: now),
+            device(38, "garden-sensor", "00:4B:12:00:00:38", "Espressif Inc.", ms: 46, ports: [80], now: now),
+            device(47, "demo-switch", "00:18:0A:00:00:47", "Cisco Meraki", ms: 2, ping: true, ports: [443], now: now),
+            device(61, "demo-vm", "00:0C:29:00:00:61", "VMware, Inc.", ms: 1, ports: [22, 80], now: now),
+            device(64, "demo-surface", "00:12:5A:00:00:64", "Microsoft Corporation", ms: 9, ports: [445], now: now),
+            device(73, "demo-phone", "02:00:00:00:00:73", nil, ms: 62, ping: true, now: now),
+            device(80, nil, "00:0A:EB:00:00:80", "TP-LINK TECHNOLOGIES CO.,LTD.", ms: 4, ping: true, now: now),
+            silent(90, "demo-tablet", "00:05:02:00:00:90", "Apple, Inc.", .offline, hoursAgo: 25,
+                   "It answered before, but not in the last 3 scans of this network. It is probably off, asleep, or disconnected.", now: now),
+            silent(96, "demo-playstation", "00:04:1F:00:00:96", "Sony Interactive Entertainment Inc.", .offline, hoursAgo: 49,
+                   "It answered before, but not in the last 5 scans of this network. It is probably off, asleep, or disconnected.", now: now),
+            silent(200, "demo-thinkpad", "10:C5:95:00:00:C8", "Lenovo", .unknown, hoursAgo: 1,
+                   "It did not answer this time. It may be asleep, busy, or disconnected. Scan again later to be surer.", now: now)
         ]
+    }
+
+    private static func address(_ last: Int) -> IPv4Address { IPv4Address(string: "203.0.113.\(last)")! }
+
+    private static func device(
+        _ last: Int, _ name: String?, _ mac: String, _ vendor: String?, ms: Double, ping: Bool = false,
+        ports: [UInt16] = [], favorite: String? = nil, notes: String? = nil, now: Date
+    ) -> HostRecord {
+        let names = Dictionary(uniqueKeysWithValues: ServiceProbeDefinition.defaults.map { ($0.port, $0.name) })
+        var evidence = ports.map { DiscoveryEvidence(kind: .tcpOpen, detail: "port \($0)", observedAt: now, latencyMs: ms) }
+        if ping { evidence.insert(DiscoveryEvidence(kind: .icmpEcho, detail: "echo", observedAt: now, latencyMs: ms), at: 0) }
+        if evidence.isEmpty { evidence = [DiscoveryEvidence(kind: .tcpRefused, detail: "port 445", observedAt: now, latencyMs: ms)] }
+        let how = ping ? "answered a ping" : ports.isEmpty ? "refused a connection, which only a running device does" : "accepted a connection"
+        return HostRecord(
+            ip: address(last), status: .online, hostname: name.map { "\($0).example" }, macAddress: mac, vendor: vendor,
+            responseTimeMs: ms, latencyKind: ping ? .icmp : .tcpProbe,
+            services: ports.map { DiscoveredService(name: names[$0] ?? "tcp", port: $0) }, evidence: evidence,
+            isFavorite: favorite != nil, customName: favorite, notes: notes, lastSeen: now, firstSeenInScan: now,
+            statusExplanation: "It \(how) in the latest scan."
+        )
+    }
+
+    private static func silent(
+        _ last: Int, _ name: String, _ mac: String, _ vendor: String, _ status: HostReachability, hoursAgo: Double,
+        _ explanation: String, now: Date
+    ) -> HostRecord {
+        let heard = now.addingTimeInterval(-hoursAgo * 3600)
+        return HostRecord(
+            ip: address(last), status: status, hostname: "\(name).example", macAddress: mac, vendor: vendor,
+            lastSeen: heard, response: .noResponse, lastResponse: heard, statusExplanation: explanation
+        )
     }
 }
 
@@ -217,6 +182,9 @@ enum DemoScreenshotLaunchOptions {
         CommandLine.arguments.contains("--demo-ui")
             || ProcessInfo.processInfo.environment["OLS_DEMO_UI"] == "1"
     }
+
+    /// Lets a demo launch check its feed. Scripts/test-updates.sh uses it to stay away from real data.
+    static var testsUpdates: Bool { CommandLine.arguments.contains("--demo-updates") }
 
     /// Directory for in-process window captures. Empty means run interactive demo UI only.
     static var exportDirectory: URL? {

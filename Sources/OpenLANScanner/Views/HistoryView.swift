@@ -34,6 +34,7 @@ struct HistoryView: View {
                 if let pair {
                     ScrollView {
                         ComparisonView(
+                            model: model,
                             pair: pair,
                             comparison: ScanHistory.compare(older: pair.older, newer: pair.newer)
                         )
@@ -87,6 +88,7 @@ struct HistoryView: View {
 
 @MainActor
 private struct ComparisonView: View {
+    let model: ScanSessionViewModel
     let pair: (older: ScanSnapshot, newer: ScanSnapshot)
     let comparison: ScanComparison
 
@@ -145,10 +147,27 @@ private struct ComparisonView: View {
     private func row(_ ip: IPv4Address, _ text: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: OLSTheme.relatedGap) {
             Text(ip.dotted).monospacedDigit().frame(width: 120, alignment: .leading)
+            if model.iconAppearance.showLogos { logo(ip) }
             Text(text ?? "No name").foregroundStyle(text == nil ? OLSTheme.mutedText : OLSTheme.text)
         }
         .textSelection(.enabled)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Manufacturer of whichever scan recorded a hardware address, looked up locally.
+    private func logo(_ ip: IPv4Address) -> some View {
+        let mac = [pair.newer, pair.older].lazy
+            .compactMap { scan in scan.hosts.first { $0.ip == ip }?.macAddress }.first
+        let vendor = mac.flatMap(model.vendorDatabase.directory.vendor(forMAC:))
+        return ZStack {
+            Color.clear
+            if let mark = VendorMark(vendor: vendor, macAddress: mac) {
+                VendorMarkView(mark: mark, appearance: model.iconAppearance)
+                    .help(VendorName.label(vendor: vendor, macAddress: mac) ?? "")
+            }
+        }
+        .frame(width: 26, height: 16)
+        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
     }
 
     @ViewBuilder

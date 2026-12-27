@@ -18,7 +18,7 @@ final class ScanEngineTests: XCTestCase {
         let hostnames = StaticHostnameResolver(mapping: [
             onlineA: "alpha.local"
         ])
-        let vendors = OUIVendorLookup(prefixes: ["001A2B": "Apple, Inc."])
+        let vendors = VendorDatabase(prefixes: ["001A2B": "Apple, Inc."])
 
         let engine = ScanEngine(
             dependencies: ScanEngineDependencies(
@@ -85,7 +85,7 @@ final class ScanEngineTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(concurrency: 1, attemptICMP: false, browseBonjour: false)
@@ -112,7 +112,7 @@ final class ScanEngineTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(concurrency: 1, attemptICMP: false, browseBonjour: false)
@@ -137,7 +137,7 @@ final class ScanEngineTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(concurrency: 1, attemptICMP: false, browseBonjour: false)
@@ -164,7 +164,7 @@ final class ScanEngineTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
 
@@ -207,7 +207,7 @@ final class ScanEngineTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(concurrency: 8, connectTimeoutMs: 20, attemptICMP: false, browseBonjour: false)
@@ -235,7 +235,7 @@ final class ScanEngineTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(mapping: [:]),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(
@@ -265,7 +265,7 @@ final class ScanEngineTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         let stream = await engine.scan(
@@ -290,7 +290,7 @@ final class ScanEngineTests: XCTestCase {
                 bonjour: NoOpBonjourBrowser(),
                 neighbors: StaticNeighborTable(),
                 hostnames: StaticHostnameResolver(),
-                vendors: OUIVendorLookup(prefixes: [:])
+                vendors: VendorDatabase.empty
             )
         )
         var prefs = ScanPreferences(concurrency: 1, attemptICMP: true, browseBonjour: false)

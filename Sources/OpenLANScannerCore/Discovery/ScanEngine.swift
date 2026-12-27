@@ -74,17 +74,22 @@ public struct ScanConfiguration: Sendable {
     public var preferences: ScanPreferences
     public var interface: ScanInterfaceConstraint
     public var interfaceNote: String?
+    /// Devices this Mac already knows. When one stays silent, the engine reports whether the
+    /// neighbor table still lists it. This reads a local table and sends nothing.
+    public var knownAddresses: Set<IPv4Address>
 
     public init(
         addresses: [IPv4Address],
         preferences: ScanPreferences,
         interface: ScanInterfaceConstraint = .none,
-        interfaceNote: String? = nil
+        interfaceNote: String? = nil,
+        knownAddresses: Set<IPv4Address> = []
     ) {
         self.addresses = addresses
         self.preferences = preferences
         self.interface = interface
         self.interfaceNote = interfaceNote
+        self.knownAddresses = knownAddresses
     }
 }
 
@@ -117,14 +122,14 @@ public struct ScanEngineDependencies: Sendable {
         self.vendors = vendors
     }
 
-    public static func production() -> ScanEngineDependencies {
+    public static func production(vendors: any VendorLooking) -> ScanEngineDependencies {
         ScanEngineDependencies(
             tcp: NWConnectionTCPProbe(),
             icmp: SystemICMPProbe(),
             bonjour: SystemBonjourBrowser(),
             neighbors: SystemNeighborTable(),
             hostnames: SystemHostnameResolver(),
-            vendors: OUIVendorLookup.loadDefault()
+            vendors: vendors
         )
     }
 }
@@ -160,7 +165,7 @@ public actor ScanEngine {
     private var enrichmentWaiters: [CheckedContinuation<Void, Never>] = []
     private var metrics = ScanResourceMetrics()
 
-    public init(dependencies: ScanEngineDependencies = .production()) {
+    public init(dependencies: ScanEngineDependencies) {
         self.deps = dependencies
     }
 
@@ -359,6 +364,21 @@ public actor ScanEngine {
             for task in enrichTasks { task.cancel() }
         }
         enrichTasks.removeAll()
+
+        // A silent device that recently answered address resolution may be on behind a firewall.
+        let silent = configuration.knownAddresses.filter { !onlineIPs.contains($0.rawValue) }
+        if preferences.lookupNeighbors, !silent.isEmpty, !Task.isCancelled, self.currentGeneration == generation {
+            await deps.neighbors.refresh()
+            for ip in silent.sorted() {
+                guard let mac = deps.neighbors.macAddress(for: ip) else { continue }
+                emit(host: HostRecord(
+                    ip: ip,
+                    macAddress: mac,
+                    evidence: [DiscoveryEvidence(kind: .neighborEntry, detail: "")],
+                    lastSeen: Date()
+                ), enrichmentOnly: true)
+            }
+        }
 
         if Task.isCancelled || self.currentGeneration != generation {
             emit(phaseOverride: .stopped)

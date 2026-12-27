@@ -57,8 +57,22 @@ enum OLSTheme {
         })
     }
 
+    /// Each status has its own shape, so none depends on color.
     static func statusSymbol(_ status: HostReachability) -> String {
-        status == .online ? "checkmark.circle.fill" : "questionmark.circle"
+        switch status {
+        case .online: return "checkmark.circle.fill"
+        case .offline: return "minus.circle"
+        case .unknown: return "questionmark.circle"
+        case .scanning: return "ellipsis.circle"
+        }
+    }
+
+    static func statusColor(_ status: HostReachability) -> Color {
+        switch status {
+        case .online: return success
+        case .offline: return warning
+        case .unknown, .scanning: return mutedText
+        }
     }
 }
 

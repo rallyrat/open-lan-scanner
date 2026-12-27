@@ -12,6 +12,10 @@ let package = Package(
         // Dev-only sanitizer harness — not packaged into the app bundle.
         .executable(name: "OLSParserSanitizerHarness", targets: ["OLSParserSanitizerHarness"])
     ],
+    dependencies: [
+        // Pinned exactly: this code replaces the app on people's Macs.
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1")
+    ],
     targets: [
         .target(
             name: "OpenLANScannerCore",
@@ -20,8 +24,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "OpenLANScanner",
-            dependencies: ["OpenLANScannerCore"],
-            path: "Sources/OpenLANScanner"
+            dependencies: ["OpenLANScannerCore", .product(name: "Sparkle", package: "Sparkle")],
+            path: "Sources/OpenLANScanner",
+            // Where Scripts/build-app.sh puts Sparkle.framework.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         // C-only ASan positive-control fixture (never linked into the app).
         .target(
